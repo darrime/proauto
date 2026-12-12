@@ -1,0 +1,9 @@
+[server]
+# 교회 견본 번들은 배경 이미지 때문에 수십 MB가 될 수 있습니다
+maxUploadSize = 200
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

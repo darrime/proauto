@@ -1,0 +1,40 @@
+{
+  "_설명": "분류 규칙과 글자 폭 추정치. 자막 규격(글자 크기, 상자 폭, 줄 수, 색)은 theme.json에 있습니다.",
+  "theme": "theme.json",
+  "rules": {
+    "_설명": "원고 표시 → 자막 유형 규칙",
+    "image_cue_pattern": "\\[\\s*(그림\\s*\\d+)\\s*(ON|OFF)\\s*\\]",
+    "note_cue_max_length": 10,
+    "blue_means": "full_text",
+    "red_alone_means": "lower_third",
+    "emphasis_color": "red",
+    "heading_as_lower_third": true,
+    "emit_image_slots": true
+  },
+  "char_em": {
+    "_설명": "글자 종류별 평균 폭(글자 크기 대비 비율). 교회 실제 자막 파일의 줄 길이로 맞춘 값입니다(Apple SD Gothic Neo Bold 기준).",
+    "hangul": 0.87,
+    "cjk": 1.0,
+    "upper": 0.66,
+    "lower": 0.55,
+    "digit": 0.6,
+    "space": 0.25,
+    "narrow_punct": 0.28,
+    "quote": 0.3,
+    "paren": 0.36,
+    "other": 0.6
+  },
+  "line_break": {
+    "_설명": "줄바꿈 비용. 값이 클수록 그 위치에서 덜 끊습니다. 교회 실제 자막 파일에 맞춘 기본값이라 보통은 고칠 필요가 없습니다.",
+    "line": 150,
+    "strong": 0,
+    "comma": 15,
+    "weak": 30,
+    "plain": 140,
+    "genitive": 40,
+    "ragged": 120,
+    "short_line": 100,
+    "split_em": 120,
+    "short_last": 60
+  }
+}

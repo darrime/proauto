@@ -1,0 +1,67 @@
+# ─────────────────────────────────────────────────────────────
+# 개인 파일은 절대 올리지 않습니다 (공개 레포)
+#   설교 원고, 교회 견본 번들, 교회 배경 이미지, 실제 설교로 만든 결과물
+# ─────────────────────────────────────────────────────────────
+
+# 설교 원고
+*.pdf
+*.PDF
+*.hwp
+*.hwpx
+*.doc
+*.docx
+*.pages
+*.ppt
+*.pptx
+*.key
+
+# ProPresenter 번들/프로젝트 파일 (견본·출력 모두)
+*.probundle
+*.pro
+*.proPlaylist
+
+# 이미지 (교회 배경, 카톡 사진 등). 샘플 배경은 코드로 만듭니다.
+*.png
+*.PNG
+*.jpg
+*.jpeg
+*.JPG
+*.heic
+*.HEIC
+*.gif
+*.webp
+*.bmp
+*.tif
+*.tiff
+KakaoTalk*
+
+# 실제 설교로 만든 결과물
+*.자막.json
+*.미리보기.html
+*.검수.html
+*.생성기록.json
+*정답*.json
+church_answer_key.json
+교회샘플*
+예시결과/
+출력예시/
+출력/
+output/
+이미지/
+견본/
+uploads/
+
+# 교회 견본은 이 폴더에 두면 자동으로 쓰지만, 올라가지는 않습니다
+templates/*
+!templates/README.md
+
+# Python / 도구
+__pycache__/
+*.py[cod]
+.pytest_cache/
+venv/
+.venv/
+.env
+.streamlit/secrets.toml
+.DS_Store
+Thumbs.db

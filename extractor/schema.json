@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "proauto.subtitles/v1",
+  "title": "설교 자막 데이터 (proauto B단계 출력)",
+  "type": "object",
+  "required": ["schema", "generated_at", "meta", "theme", "sections", "items", "cues", "review", "summary"],
+  "properties": {
+    "schema": { "const": "proauto.subtitles/v1" },
+    "generated_at": { "type": "string" },
+    "meta": {
+      "type": "object",
+      "required": ["date", "service", "sermon_title", "passage", "title_line", "source_file", "source_pages"],
+      "properties": {
+        "date": { "type": ["string", "null"], "description": "YYMMDD, 원고 제목에서" },
+        "service": { "type": ["string", "null"] },
+        "sermon_title": { "type": ["string", "null"] },
+        "passage": { "type": ["string", "null"], "description": "오늘 본문, 정식 책 이름: '요한복음 1:1-5'" },
+        "title_line": { "type": "string" },
+        "source_file": { "type": "string" },
+        "source_pages": { "type": "integer" }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "description": "B가 줄/페이지를 나눌 때 쓴 테마 파일. 글꼴·색·크기는 여기서만 정해지고 자막 데이터에는 들어가지 않음",
+      "properties": { "file": { "type": "string" }, "name": { "type": ["string", "null"] } }
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "kind"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string", "description": "대지 이름 '#1. 첫 번째 대지' 또는 '본문 봉독', '서론'" },
+          "kind": { "enum": ["section", "reading"] }
+        }
+      }
+    },
+    "items": { "type": "array", "items": { "$ref": "#/$defs/item" }, "description": "송출 순서" },
+    "cues": {
+      "type": "array",
+      "description": "자막이 아닌 진행 표시. 예: (반주)",
+      "items": {
+        "type": "object",
+        "required": ["kind", "source"],
+        "properties": {
+          "kind": { "enum": ["note", "image_off"] },
+          "text": { "type": "string" },
+          "slot": { "type": "string" },
+          "source": { "$ref": "#/$defs/source" }
+        }
+      }
+    },
+    "review": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["item", "reason", "text"],
+        "properties": { "item": { "type": "string" }, "reason": { "type": "string" }, "text": { "type": "string" } }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": { "items": { "type": "integer" }, "pages": { "type": "integer" } }
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": ["object", "null"],
+      "description": "원고 위치. 본문 봉독처럼 원고 밖에서 온 항목은 null",
+      "properties": {
+        "page": { "type": "integer", "description": "PDF 쪽, 1부터" },
+        "line": { "type": "integer", "description": "그 쪽 안의 대략적인 줄 번호, 1부터" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["text", "em"],
+      "properties": {
+        "text": { "type": "string" },
+        "em": { "type": "boolean", "description": "강조(원고에서 밑줄 안의 빨간 글씨). 색은 테마 강조색" }
+      }
+    },
+    "line": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/run" },
+      "description": "화면의 한 줄. B가 의도한 줄바꿈 위치이며 페이지 맞춤도 이 줄 기준으로 계산됨"
+    },
+    "item": {
+      "type": "object",
+      "required": ["id", "kind", "section", "source", "text", "pages"],
+      "properties": {
+        "id": { "type": "string", "description": "i001, i002 ... (한 번 실행 안에서 고유)" },
+        "kind": { "enum": ["verse", "lower_third", "full_text", "image"] },
+        "section": { "type": "string", "description": "sections[].id" },
+        "source": { "$ref": "#/$defs/source" },
+        "text": { "type": "string", "description": "항목 전체 글(검토·검색용)" },
+        "title": { "type": "string", "description": "verse: '요한계시록 21:22-23' (정식 책 이름)" },
+        "reference": {
+          "type": "object",
+          "properties": {
+            "book": { "type": ["string", "null"] },
+            "chapter": { "type": ["integer", "null"] },
+            "verses": { "type": ["string", "null"], "description": "'22-23', '1,14'" }
+          }
+        },
+        "image": {
+          "type": "object",
+          "required": ["slot", "file", "on", "off"],
+          "properties": {
+            "slot": { "type": "string", "description": "'그림1'" },
+            "file": { "type": ["string", "null"], "description": "사람이 나중에 채우는 이미지 경로" },
+            "on": { "$ref": "#/$defs/source" },
+            "off": { "$ref": "#/$defs/source" }
+          }
+        },
+        "converted_from": { "const": "lower_third", "description": "full_text: 하단자막이 길어서 통자막으로 바뀐 경우" },
+        "needs_review": { "type": "boolean" },
+        "review_reason": { "type": "string" },
+        "note": { "type": "string", "description": "운영자용 메모" },
+        "pages": {
+          "type": "array",
+          "description": "슬라이드 한 장 = page 하나. B가 이미 나눔",
+          "items": {
+            "type": "object",
+            "properties": {
+              "verses": {
+                "type": "array",
+                "description": "verse 전용. 번호와 글을 분리. 들여쓰기(theme.verse.continuation_indent)와 번호 표기(number_format)는 글에 넣지 않음",
+                "items": {
+                  "type": "object",
+                  "required": ["num", "continued", "blank_before", "lines", "text"],
+                  "properties": {
+                    "num": { "type": ["integer", "null"] },
+                    "continued": { "type": "boolean", "description": "앞 장에서 이어지는 절: 번호는 숨기고 들여쓰기만" },
+                    "blank_before": { "type": "boolean", "description": "이 절 앞에 빈 줄 한 줄 (theme.verse.blank_line_between_verses 규칙을 B가 이미 적용한 결과)" },
+                    "lines": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+                    "text": { "type": "string" }
+                  }
+                }
+              },
+              "lines": { "type": "array", "items": { "$ref": "#/$defs/line" }, "description": "lower_third / full_text" },
+              "slot": { "type": "string", "description": "image 전용" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
