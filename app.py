@@ -95,6 +95,12 @@ with st.container(border=True):
 """)
 
 with st.expander("옵션"):
+    tpl_upload = st.file_uploader("견본 번들 · 프로젝트 파일 (.probundle / .pro)", type=["probundle", "pro"],
+                                  key="tpl_upload", help="이 파일의 글꼴·배경·외형에 맞춰 만들어요. 없으면 샘플 견본.")
+    local = pipeline.local_templates()
+    local_choice = None
+    if local and tpl_upload is None:
+        local_choice = st.selectbox("templates 폴더의 견본", [p.name for p in local])
     passage = st.text_area("본문 봉독 (한 줄에 한 절)", height=110, placeholder="1 태초에 말씀이 계시니라 …")
     images = st.file_uploader("이미지 (그림1.jpg …)", accept_multiple_files=True,
                               type=["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "heic"])
@@ -147,13 +153,6 @@ with st.container(border=True):
 
 # ---------------------------------------------------------------- ProPresenter 파일
 with st.container(border=True):
-    _step("ProPresenter 파일", "교회 견본으로 만들기")
-    tpl_upload = st.file_uploader("견본 번들 (.probundle / .pro)", type=["probundle", "pro"], key="tpl_upload")
-    local = pipeline.local_templates()
-    local_choice = None
-    if local and tpl_upload is None:
-        local_choice = st.selectbox("templates 폴더의 견본", [p.name for p in local])
-
     template = None
     try:
         if tpl_upload is not None:
@@ -163,10 +162,12 @@ with st.container(border=True):
         else:
             template = pipeline.sample_template(looks)
     except Exception as e:  # 잘못된 파일
+        _step("ProPresenter 파일")
         st.error(f"견본 파일을 읽지 못했어요: {e}")
         st.stop()
+    _step("ProPresenter 파일", "견본: 샘플" if template.is_sample else f"견본: {template.label}")
     if template.is_sample:
-        st.caption("견본이 없으면 샘플 견본으로 만들어요. 예배용은 지난주 번들을 올려 주세요.")
+        st.caption("교회 견본은 위 옵션에서 올려 주세요.")
 
     bkey = _hash(key, template.label, len(template.bundle.pro_bytes), fmt, pres_name, looks["lower_third"],
                  looks["fullscreen"], placeholder, *sorted(images_map),

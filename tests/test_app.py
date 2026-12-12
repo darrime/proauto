@@ -85,10 +85,11 @@ def test_custom_look_names(extracted):
 
 
 # ---------------------------------------------------------------- Streamlit 화면
-def _app():
+def _app(run: bool = True):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
-    at.run()
+    if run:
+        at.run()
     return at
 
 
@@ -106,7 +107,7 @@ def test_app_sample_flow():
     next(b for b in at.button if b.label == "샘플 원고로 해보기").click().run()
     assert not at.exception
     assert {"verse", "lower_third"} <= set(at.session_state["extracted"].doc["summary"])
-    assert any("샘플 견본" in c.value for c in at.caption)
+    assert any("견본: 샘플" in m.value for m in at.markdown)
     next(b for b in at.button if b.label == "자막 파일 만들기").click().run()
     assert not at.exception
     assert not at.error
@@ -121,3 +122,19 @@ def test_app_json_upload_goes_to_same_box():
     """고친 자막 JSON도 원고 칸 하나로 올림 (확장자로 구분)."""
     src = (ROOT / "app.py").read_text(encoding="utf-8")
     assert 'type=["pdf", "json"]' in src
+
+
+def test_app_builds_from_template_in_options(tmp_path, monkeypatch):
+    """옵션에서 고른 견본(.pro 프로젝트 파일)에 맞춰 만듦. .pro 견본이라 번들 대신 .pro가 나와야 함."""
+    tpl = tmp_path / "우리교회견본.pro"
+    tpl.write_bytes(build_sample_bundle().pro_bytes)
+    monkeypatch.setattr(pipeline, "local_templates", lambda: [tpl])
+    monkeypatch.setattr(pipeline, "TEMPLATES_DIR", tmp_path)
+    at = _app()
+    assert [s.label for s in at.selectbox] == ["templates 폴더의 견본"]
+    next(b for b in at.button if b.label == "샘플 원고로 해보기").click().run()
+    assert any("견본: templates/우리교회견본.pro" in m.value for m in at.markdown)
+    next(b for b in at.button if b.label == "자막 파일 만들기").click().run()
+    assert not at.exception and not at.error
+    labels = [d.label for d in at.get("download_button")]
+    assert labels[-1].endswith(".pro") and not any(x.endswith(".probundle") for x in labels)
