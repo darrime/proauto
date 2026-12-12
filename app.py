@@ -142,7 +142,8 @@ st.write(" · ".join(x for x in (meta.get("date"), meta.get("service"), meta.get
                                 meta.get("sermon_title")) if x) or meta.get("source_file", ""))
 cols = st.columns(max(1, len(doc.get("summary", {}))))
 for col, (k, v) in zip(cols, doc.get("summary", {}).items()):
-    col.metric(pipeline.KIND_LABEL.get(k, k), f"{v['pages']}장", f"{v['items']}개 항목", delta_color="off")
+    col.metric(pipeline.KIND_LABEL.get(k, k), f"{v['pages']}장", f"{v['items']}개 항목", delta_color="off",
+               delta_arrow="off")
 if doc.get("review"):
     st.warning(f"확인이 필요한 자막 {len(doc['review'])}개가 있습니다. 미리보기 맨 위에 모아 두었습니다.")
 # data: URL은 앱과 다른 출처로 열려서, 미리보기 안의 내용이 앱에 손대지 못합니다.
