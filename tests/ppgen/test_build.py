@@ -151,7 +151,8 @@ def test_full_text_layout(template, theme, cfg):
     assert len(tes) == 1
     el = tes[0].element
     rtf = el.text.rtf_data.decode("latin-1")
-    assert "\\fs110" in rtf and "\\qc" not in rtf
+    want_center = theme["full_text"].get("alignment") == "center"
+    assert "\\fs110" in rtf and (("\\qc" in rtf) == want_center)
     assert el.text.attributes.font.size == 55.0
     assert round(el.bounds.size.width) == theme["full_text"]["box_width"]
     assert abs((el.bounds.origin.y * 2 + el.bounds.size.height) - 1080) < 1
@@ -214,3 +215,27 @@ def test_fixture_page_break_and_blank_line(built):
         assert pp[0][0] == pp[1][0]  # 같은 제목
         assert pp[1][1][0].startswith("    ")  # 이어지는 절은 번호 없이 들여쓰기
     assert any("" in lines[1] for _info, lines in verse_slides)
+
+
+def test_subverse_alpha_number_and_centered_full_text(template, theme, cfg):
+    """'23a'처럼 글자가 붙은 절 번호와 가운데 정렬 통자막."""
+    item_v = {
+        "id": "v", "kind": "verse", "title": "견본서 9:23a, 56, 57a",
+        "pages": [{"verses": [
+            {"num": "56", "continued": False, "lines": [[{"text": "절56", "em": False}]]},
+            {"num": "57a", "continued": False, "lines": [[{"text": "절57a", "em": True}]]},
+        ]}],
+    }
+    r = build_presentation(_one_item_subs(item_v), template, theme, cfg)
+    title, body = slide_lines(r.presentation.cues[0])
+    assert title == ["견본서 9:23a, 56, 57a"]
+    assert body == ["56. 절56", "57a. 절57a"]
+
+    centered_theme = dict(theme, full_text=dict(theme.get("full_text") or {}, alignment="center"))
+    item_f = {"id": "f", "kind": "full_text", "pages": [{"lines": [
+        [{"text": "첫째 줄 자막입니다", "em": False}],
+        [{"text": "강조한 둘째 줄입니다.", "em": True}, {"text": " (견본 2:9)", "em": False}],
+    ]}]}
+    rf = build_presentation(_one_item_subs(item_f), template, centered_theme, cfg)
+    el = text_elements(slide_of(rf.presentation.cues[0]))[0].element
+    assert "\\qc" in el.text.rtf_data.decode("latin-1")

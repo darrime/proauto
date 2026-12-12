@@ -135,7 +135,7 @@
                   "type": "object",
                   "required": ["num", "continued", "blank_before", "lines", "text"],
                   "properties": {
-                    "num": { "type": ["integer", "null"] },
+                    "num": { "type": ["integer", "string", "null"] },
                     "continued": { "type": "boolean", "description": "앞 장에서 이어지는 절: 번호는 숨기고 들여쓰기만" },
                     "blank_before": { "type": "boolean", "description": "이 절 앞에 빈 줄 한 줄 (theme.verse.blank_line_between_verses 규칙을 B가 이미 적용한 결과)" },
                     "lines": { "type": "array", "items": { "$ref": "#/$defs/line" } },

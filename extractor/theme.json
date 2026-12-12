@@ -15,7 +15,7 @@
     "emphasis": "#800040"
   },
   "verse": {
-    "_설명": "성경구절 통자막: 제목 60pt, 본문 63pt, 좌측 정렬. 둘째 줄부터 continuation_indent(공백 4칸)로 들여씀. 빈 줄은 이어지지 않는 절 사이에만(non_consecutive / always / never). 따옴표는 quote_style(straight: 곧은 따옴표 / keep: 원고 그대로).",
+    "_설명": "성경구절 통자막: 제목 60pt, 본문 63pt, 좌측 정렬. 둘째 줄부터 continuation_indent(공백 4칸)로 들여씀. 빈 줄은 절마다 한 줄씩(always, 방송실 가이드 기준 / non_consecutive / never). 따옴표는 quote_style(straight: 곧은 따옴표 / keep: 원고 그대로).",
     "font_size": 63,
     "title_font_size": 60,
     "box_width": 1542,
@@ -24,7 +24,7 @@
     "alignment": "left",
     "number_format": "{num}. ",
     "continuation_indent": "    ",
-    "blank_line_between_verses": "non_consecutive",
+    "blank_line_between_verses": "always",
     "quote_style": "straight"
   },
   "lower_third": {
@@ -37,11 +37,11 @@
     "alignment": "center"
   },
   "full_text": {
-    "_설명": "추가 통자막: 파란 표시 또는 긴 하단자막. 검은 글씨, 좌측 정렬, 50~55pt",
+    "_설명": "추가 통자막: 파란 표시 또는 긴 하단자막. 검은 글씨(빨간 강조 유지), 가운데 정렬, 50~55pt",
     "font_size": 55,
     "box_width": 1600,
     "max_rows": 7,
     "line_spacing_pt": 7.5,
-    "alignment": "left"
+    "alignment": "center"
   }
 }

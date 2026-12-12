@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 import struct
 import uuid as _uuid
 from dataclasses import dataclass, field
@@ -125,7 +126,9 @@ def _verse_lines(page: dict, theme: dict, cfg: dict) -> list[Line]:
             blank = policy == "always"
             if policy == "nonconsecutive":
                 try:
-                    blank = prev is None or num is None or int(num) != int(prev) + 1
+                    p_m = re.match(r"^(\d+)", str(prev).strip()) if prev is not None else None
+                    n_m = re.match(r"^(\d+)", str(num).strip()) if num is not None else None
+                    blank = p_m is None or n_m is None or int(n_m.group(1)) != int(p_m.group(1)) + 1
                 except (TypeError, ValueError):
                     blank = True
             if blank:

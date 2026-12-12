@@ -3,7 +3,7 @@
   "theme": "theme.json",
   "rules": {
     "_설명": "원고 표시 → 자막 유형 규칙",
-    "image_cue_pattern": "\\[\\s*(그림\\s*\\d+)\\s*(ON|OFF)\\s*\\]",
+    "image_cue_pattern": "\\[\\s*((?:그림|지도|사진|이미지)\\s*(?:\\d+(?:\\s*[,~-]\\s*\\d+)*)?)(?:\\s*(ON|OFF))?\\s*\\]|\\(\\s*((?:그림|지도|사진|이미지)\\s*(?:\\d+(?:\\s*[,~-]\\s*\\d+)*)?)\\s+(ON|OFF)\\s*\\)",
     "note_cue_max_length": 10,
     "blue_means": "full_text",
     "red_alone_means": "lower_third",

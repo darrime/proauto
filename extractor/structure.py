@@ -14,7 +14,7 @@ SCHEMA = "proauto.subtitles/v1"
 # ---------------------------------------------------------------- 표시 구간 → 강조 정보가 붙은 글자 목록
 
 def mark_chars(chars, cfg):
-    """Char 목록 → [(글자, 강조)] (공백 정리 포함)."""
+    """Char 목록 → [(글자, 강조)] (줄바꿈 없는 한 줄 공백 정리)."""
     emph_color = cfg["rules"]["emphasis_color"]
     out = []
     for ch in chars:
@@ -22,32 +22,101 @@ def mark_chars(chars, cfg):
         if c == " " and (not out or out[-1][0] == " "):
             continue
         out.append((c, ch.color == emph_color))
+    return _fix_space_emph(tf.strip_chars(out))
+
+
+_CITATION_THEN_QUOTE_RE = re.compile(r"(\([^()\n]{2,20}\))\s+(?=[“\"‘'])")
+_TRAILING_AUTHOR_RE = re.compile(r"(?<=[.?!।”\"’'])\s+(?=<[^<>\n]{1,25}>$)")
+
+
+def _split_quote_segments(line_chars: list[tuple[str, bool]]) -> list[list[tuple[str, bool]]]:
+    """파란 통자막 한 줄 안에 '(요 1:1) “인용문...”'나 '...인용문 끝.” <저자 이름>'이
+    이어져 있으면 인용 단위와 출처(<저자>) 줄을 나눈다."""
+    text = tf.plain(line_chars)
+    cuts = [m.end(1) for m in _CITATION_THEN_QUOTE_RE.finditer(text)]
+    cuts += [m.start() for m in _TRAILING_AUTHOR_RE.finditer(text)]
+    if not cuts:
+        return [line_chars]
+    cuts = sorted(set(cuts))
+    out, s = [], 0
+    for e in cuts:
+        seg = _fix_space_emph(tf.strip_chars(line_chars[s:e]))
+        if seg:
+            out.append(seg)
+        s = e
+    tail = _fix_space_emph(tf.strip_chars(line_chars[s:]))
+    if tail:
+        out.append(tail)
+    return out or [line_chars]
+
+
+def mark_lines_chars(chars, cfg) -> list[list[tuple[str, bool]]]:
+    """강제 줄바꿈('\\n')을 기준으로 나눈 [(글자, 강조)] 줄 목록 (파란 통자막 조판용)."""
+    emph_color = cfg["rules"]["emphasis_color"]
+    lines, cur = [], []
+    for ch in chars:
+        if ch.c == "\n":
+            cleaned = _fix_space_emph(tf.strip_chars(cur))
+            if cleaned:
+                lines.extend(_split_quote_segments(cleaned))
+            cur = []
+            continue
+        c = " " if ch.c.isspace() else ch.c
+        if c == " " and (not cur or cur[-1][0] == " "):
+            continue
+        cur.append((c, ch.color == emph_color))
+    cleaned = _fix_space_emph(tf.strip_chars(cur))
+    if cleaned:
+        lines.extend(_split_quote_segments(cleaned))
+    return lines
+
+
+def _fix_space_emph(out):
     # 공백은 앞뒤 글자가 모두 강조일 때만 강조로 둔다
-    for i, (c, e) in enumerate(out):
+    out = list(out)
+    for i, (c, _) in enumerate(out):
         if c == " ":
             prev_e = out[i - 1][1] if i > 0 else False
             next_e = out[i + 1][1] if i + 1 < len(out) else False
             out[i] = (" ", prev_e and next_e)
-    return tf.strip_chars(out)
+    return out
 
 
 def split_out_cues(mark: Mark, cfg):
-    """밑줄 구간 안에 섞인 진행 표시([그림1 ON], 파란 (반주) 등)를 떼어낸다.
+    """구간 안에 섞인 진행 표시([그림1 ON], (그림2,3 OFF), [지도 ON], 파란 (반주) 등)를 떼어낸다.
 
     반환: (남은 Char 목록, [cue dict])
     """
     chars = list(mark.chars)
     text = "".join(c.c for c in chars)
     cues, remove = [], set()
-    for m in re.finditer(cfg["rules"]["image_cue_pattern"], text):
-        cues.append({"kind": "image", "name": re.sub(r"\s+", "", m.group(1)), "state": m.group(2).upper()})
+    for m in re.finditer(cfg["rules"]["image_cue_pattern"], text, flags=re.IGNORECASE):
+        raw_name = m.group(1) or m.group(3) or "그림"
+        raw_state = m.group(2) or m.group(4) or "ON"
+        cues.append({"kind": "image", "name": re.sub(r"\s+", "", raw_name), "state": raw_state.upper()})
         remove.update(range(m.start(), m.end()))
-    # 파란 괄호 짧은 글 = 진행 표시 (예: (반주))
-    for m in re.finditer(r"\([^()]{1,%d}\)" % cfg["rules"]["note_cue_max_length"], text):
+
+    # 파란 괄호 짧은 글 = 진행 표시 (예: (반주)).
+    # 단, (롬 3:24)/(삿 17:6) 같은 성경 출처 괄호이거나 파란 통자막 본문 안의 괄호는 떼어내지 않는다.
+    non_removed_cols = [c.color for i, c in enumerate(chars) if i not in remove and not c.c.isspace()]
+    mark_is_blue = bool(non_removed_cols) and non_removed_cols.count("blue") * 2 >= len(non_removed_cols)
+
+    for m in re.finditer(r"\([^()\n]{1,%d}\)" % cfg["rules"]["note_cue_max_length"], text):
+        if any(i in remove for i in range(m.start(), m.end())):
+            continue
+        token = m.group(0)
+        if bible.is_parenthetical_citation(token):
+            continue
         seg = chars[m.start():m.end()]
-        if all(c.color == "blue" for c in seg if not c.c.isspace()):
-            cues.append({"kind": "note", "text": m.group(0)})
+        if not all(c.color == "blue" for c in seg if not c.c.isspace()):
+            continue
+        # 구간 전체가 '(반주)' 같은 단독 파란 괄호이거나, 검정/빨강 본문 안에 끼어든 파란 진행 표시만 분리
+        rest_nonspace = [c for i, c in enumerate(chars)
+                         if i not in remove and not (m.start() <= i < m.end()) and not c.c.isspace()]
+        if not rest_nonspace or not mark_is_blue:
+            cues.append({"kind": "note", "text": token})
             remove.update(range(m.start(), m.end()))
+
     kept = [c for i, c in enumerate(chars) if i not in remove]
     return kept, cues
 
@@ -59,11 +128,12 @@ def _gap(prev, cur, rule):
     if prev is None:
         return 0
     if rule is True or rule == "always":
-        return 1
+        return 0 if cur["continued"] else 1
     if rule == "non_consecutive":
-        if cur["continued"] or prev["num"] is None or cur["num"] is None:
+        pn, cn = bible.verse_num_int(prev["num"]), bible.verse_num_int(cur["num"])
+        if cur["continued"] or pn is None or cn is None:
             return 0
-        return 0 if cur["num"] == prev["num"] + 1 else 1
+        return 0 if cn == pn + 1 else 1
     return 0
 
 
@@ -71,7 +141,7 @@ def layout_verse(parsed, emph_chars, cfg, em):
     """성경구절 → 통자막 페이지 목록. emph_chars: 원래 구간의 강조 정보(강조 문구를 찾는 데 씀)."""
     vc = cfg["theme"]["verse"]
     font, box, max_rows = vc["font_size"], vc["box_width"], vc["max_rows"]
-    rule = vc.get("blank_line_between_verses", "non_consecutive")
+    rule = vc.get("blank_line_between_verses", "always")
     cont_w = tf.width(tf.to_chars(vc.get("continuation_indent", "    ")), font, em)
     straight = vc.get("quote_style") == "straight"
     emphasis = [_straighten(p) if straight else p for p in _emphasis_phrases(emph_chars)]
@@ -142,10 +212,53 @@ def _emphasis_phrases(chars):
     return [p for p in phrases if p]
 
 
+# 한 줄 안에 나열된 번호 항목 분리: "1. ... 2. ...", "(1) ... (2) ...", "첫째, ... 둘째, ..."
+_INLINE_LIST_SPLIT_RE = [
+    re.compile(r"(?:^|(?<=\s))(?=\d+\.\s+\S)"),
+    re.compile(r"(?:^|(?<=\s))(?=\(\d+\)\s*\S)"),
+    re.compile(r"(?:^|(?<=\s))(?=(?:첫|둘|셋|넷|다섯)째,\s*\S)"),
+]
+
+
+def _split_inline_list(chars) -> list[list[tuple[str, bool]]] | None:
+    """한 줄로 이어진 2개 이상의 번호 목록을 항목별 줄로 나눈다. 해당하지 않으면 None."""
+    text = tf.plain(chars)
+    for rx in _INLINE_LIST_SPLIT_RE:
+        starts = [m.start() for m in rx.finditer(text)]
+        if len(starts) < 2:
+            continue
+        segments = []
+        if starts[0] > 0:
+            head = tf.strip_chars(chars[:starts[0]])
+            if head:
+                segments.append(head)
+        for i, st in enumerate(starts):
+            en = starts[i + 1] if i + 1 < len(starts) else len(chars)
+            seg = tf.strip_chars(chars[st:en])
+            if seg:
+                segments.append(seg)
+        if len(segments) >= 2:
+            return segments
+    return None
+
+
 def layout_lower_third(chars, cfg, em):
     """하단자막 → 페이지 목록(각 페이지는 줄 목록). 넘치면 None(통자막으로 바꿔야 함)."""
     lc = cfg["theme"]["lower_third"]
     font, box, max_lines = lc["font_size"], lc["box_width"], lc["max_lines"]
+
+    # 한 줄로 다 들어가는 짧은 나열(예: "1. 첫째 항목 2. 둘째 항목 3. 셋째 항목")은 한 줄 하단자막 유지
+    if tf.width(chars, font, em) <= box:
+        return [[chars]]
+
+    # 한 줄을 넘기는 번호 목록: 2개 항목이고 각각 한 줄에 들어가면 2줄 하단자막, 3줄 이상이면 통자막(None 반환)
+    list_items = _split_inline_list(chars)
+    if list_items is not None:
+        if len(list_items) <= max_lines and all(tf.width(it, font, em) <= box for it in list_items):
+            return [list_items]
+        if len(list_items) > max_lines:
+            return None
+
     lines = tf.best_wrap(chars, box, font, em, ragged_last=True, max_lines=max_lines)
     if lines is not None:
         return [lines]
@@ -158,13 +271,45 @@ def layout_lower_third(chars, cfg, em):
     return None
 
 
-def layout_full_screen(chars, cfg, em):
+def layout_full_screen(chars_or_lines, cfg, em):
+    """통자막 레이아웃. 강제 개행된 줄 목록(list[list[(c,em)]])이나 단일 글자 목록을 모두 받는다."""
     fc = cfg["theme"]["full_text"]
     font, box, max_rows = fc["font_size"], fc["box_width"], fc["max_rows"]
+    centered = fc.get("alignment", "center") == "center"
 
     def wrap(x):
-        return tf.best_wrap(x, box, font, em)
+        return tf.best_wrap(x, box, font, em, ragged_last=centered)
 
+    if chars_or_lines and isinstance(chars_or_lines[0], list):
+        explicit_lines = chars_or_lines
+    else:
+        list_items = _split_inline_list(chars_or_lines)
+        explicit_lines = list_items if list_items is not None else [chars_or_lines]
+
+    if len(explicit_lines) > 1:
+        # 원고의 명시적 줄바꿈이나 번호 항목 단위로 각각 줄바꿈한 뒤 max_rows씩 페이지를 나눈다
+        wrapped_groups = [wrap(seg) for seg in explicit_lines if seg]
+        total_rows = sum(len(g) for g in wrapped_groups)
+        if total_rows <= max_rows:
+            return [[ln for g in wrapped_groups for ln in g]]
+        pages, cur = [], []
+        for g in wrapped_groups:
+            if cur and len(cur) + len(g) > max_rows:
+                pages.append(cur)
+                cur = []
+            if len(g) <= max_rows:
+                cur.extend(g)
+            else:
+                for ln in g:
+                    cur.append(ln)
+                    if len(cur) >= max_rows:
+                        pages.append(cur)
+                        cur = []
+        if cur:
+            pages.append(cur)
+        return pages
+
+    chars = explicit_lines[0] if explicit_lines else []
     lines = wrap(chars)
     if len(lines) <= max_rows:
         return [lines]
@@ -219,15 +364,19 @@ class Builder:
         tf.DEFAULT_WEIGHTS.update({k: v for k, v in cfg.get("line_break", {}).items() if not k.startswith("_")})
         self.sections, self.items, self.cues, self.review = [], [], [], []
         self.section = None
+        self._last_verse_ctx = None  # (para_id, parsed_dict, emph_chars)
 
     # -- 묶음(대지)
     def new_section(self, label, kind="section"):
         sec = {"id": f"sec{len(self.sections) + 1}", "label": label, "kind": kind}
         self.sections.append(sec)
         self.section = sec
+        self._last_verse_ctx = None
 
     # -- 자막 항목
     def add(self, kind, source, pages, text, **extra):
+        if kind != "verse":
+            self._last_verse_ctx = None
         item = {"id": f"i{len(self.items) + 1:03d}", "kind": kind, "section": self.section["id"],
                 "source": source, "text": text}
         item.update({k: v for k, v in extra.items() if v is not None})
@@ -237,11 +386,37 @@ class Builder:
             self.review.append({"item": item["id"], "reason": item["review_reason"], "text": text})
         return item
 
-    def add_verse(self, parsed, chars, source):
+    def add_verse(self, parsed, chars, source, para_id=None):
+        # 같은 문단 안에서 빈 줄 없이 바로 이어진 같은 책·장의 구절(예: 사사기 9:23a + 56 + 57a)은 한 항목으로 합친다
+        if (
+            para_id is not None and self._last_verse_ctx is not None and self.items
+            and self.items[-1]["kind"] == "verse"
+        ):
+            prev_pid, prev_parsed, prev_chars = self._last_verse_ctx
+            if (
+                prev_pid == para_id
+                and prev_parsed.get("book") == parsed.get("book")
+                and prev_parsed.get("chapter") == parsed.get("chapter")
+            ):
+                merged = bible.merge_verse_blocks(prev_parsed, parsed)
+                merged_chars = prev_chars + [(" ", False)] + chars
+                pages = [{"verses": page} for page in layout_verse(merged, merged_chars, self.cfg, self.em)]
+                last = self.items[-1]
+                last["title"] = merged["reference"]
+                last["reference"] = {
+                    "book": merged.get("book"), "chapter": merged.get("chapter"), "verses": merged.get("verse_spec")
+                }
+                last["text"] = " ".join(f"{v['num']} {v['text']}" for v in merged["verses"])
+                last["pages"] = pages
+                self._last_verse_ctx = (para_id, merged, merged_chars)
+                return last
+
         pages = [{"verses": page} for page in layout_verse(parsed, chars, self.cfg, self.em)]
         ref = {"book": parsed.get("book"), "chapter": parsed.get("chapter"), "verses": parsed.get("verse_spec")}
-        self.add("verse", source, pages, " ".join(f"{v['num']} {v['text']}" for v in parsed["verses"]),
-                 title=parsed["reference"], reference=ref)
+        it = self.add("verse", source, pages, " ".join(f"{v['num']} {v['text']}" for v in parsed["verses"]),
+                      title=parsed["reference"], reference=ref)
+        self._last_verse_ctx = (para_id, parsed, list(chars))
+        return it
 
     def add_lower_third(self, chars, source, review=None):
         pages = layout_lower_third(chars, self.cfg, self.em)
@@ -250,9 +425,13 @@ class Builder:
         self.add("lower_third", source, [{"lines": [tf.runs(l) for l in p]} for p in pages], tf.plain(chars),
                  needs_review=True if review else None, review_reason=review)
 
-    def add_full_text(self, chars, source, review=None, converted=False):
-        pages = layout_full_screen(chars, self.cfg, self.em)
-        self.add("full_text", source, [{"lines": [tf.runs(l) for l in p]} for p in pages], tf.plain(chars),
+    def add_full_text(self, chars_or_lines, source, review=None, converted=False):
+        pages = layout_full_screen(chars_or_lines, self.cfg, self.em)
+        if chars_or_lines and isinstance(chars_or_lines[0], list):
+            flat_text = " ".join(tf.plain(ln) for ln in chars_or_lines)
+        else:
+            flat_text = tf.plain(chars_or_lines)
+        self.add("full_text", source, [{"lines": [tf.runs(l) for l in p]} for p in pages], flat_text,
                  needs_review=True if review else None, review_reason=review,
                  converted_from="lower_third" if converted else None, note=NOTE_CONVERTED if converted else None)
 
@@ -282,6 +461,7 @@ def build(marks: list[Mark], full_text: str, cfg: dict, source: dict, pdf_title:
 
     b.new_section("서론")
     title_seen = False
+    image_on_lines: set[tuple[int, int]] = set()
 
     for m in marks:
         src = {"page": m.page, "line": m.line}
@@ -291,16 +471,20 @@ def build(marks: list[Mark], full_text: str, cfg: dict, source: dict, pdf_title:
                 title_seen = True
                 continue
             b.new_section(t)
-            if rules.get("heading_as_lower_third", True):   # 대지 제목도 하단자막으로 띄운다
+            # '[그림1] #1. ...'처럼 같은 줄 바로 앞에 이미지 큐가 붙은 대지는 이미지 자체가 타이틀 슬라이드이므로 중복 하단자막 생략
+            if rules.get("heading_as_lower_third", True) and (m.page, m.line) not in image_on_lines:
                 b.add_lower_third(mark_chars(m.chars, cfg), src)
             continue
 
         kept, cues = split_out_cues(m, cfg)
         for cue in cues:
-            if cue["kind"] == "image" and rules.get("emit_image_slots", True):
-                (b.image_on if cue["state"] == "ON" else b.image_off)(cue["name"], src)
-            elif cue["kind"] == "image":
-                b.cues.append({"kind": "image_" + cue["state"].lower(), "slot": cue["name"], "source": src})
+            if cue["kind"] == "image":
+                if cue["state"] == "ON":
+                    image_on_lines.add((m.page, m.line))
+                if rules.get("emit_image_slots", True):
+                    (b.image_on if cue["state"] == "ON" else b.image_off)(cue["name"], src)
+                else:
+                    b.cues.append({"kind": "image_" + cue["state"].lower(), "slot": cue["name"], "source": src})
             else:
                 b.cues.append({"kind": "note", "text": cue["text"], "source": src})
         if not kept:
@@ -313,9 +497,9 @@ def build(marks: list[Mark], full_text: str, cfg: dict, source: dict, pdf_title:
         no_emph = [(c, False) for c, _ in chars]
 
         if m.kind == "color":
-            # 밑줄 없이 색만 있는 글: 파랑은 통자막, 빨강 단독은 확인 필요
+            # 밑줄 없이 색만 있는 글: 파랑(중간에 섞인 빨강 강조 포함)은 통자막, 빨강 단독은 확인 필요
             if main_color == "blue" and rules["blue_means"] == "full_text":
-                b.add_full_text(no_emph, src)
+                b.add_full_text(mark_lines_chars(kept, cfg), src)
             elif main_color == "red":
                 if len(text) <= rules["note_cue_max_length"]:
                     b.cues.append({"kind": "note", "text": text, "source": src})
@@ -323,14 +507,16 @@ def build(marks: list[Mark], full_text: str, cfg: dict, source: dict, pdf_title:
                     b.add_lower_third(no_emph, src, review=REVIEW_RED_ONLY)
             continue
 
-        # 밑줄 구간
+        # 밑줄 구간: 파란색으로 칠해진 밑줄 구간은 성경구절 모음이어도 작성자 의도대로 통자막(빨간 강조 유지)으로 처리
+        if main_color == "blue" and rules["blue_means"] == "full_text":
+            b.add_full_text(mark_lines_chars(kept, cfg), src)
+            continue
+
         parsed = bible.parse_verse_block(text, sermon["book"], sermon["chapter"])
         if parsed:
-            b.add_verse(parsed, chars, src)
+            b.add_verse(parsed, chars, src, para_id=m.para_id)
         elif re.match(r"^\([^)]*절\)", text):
             b.add_lower_third(chars, src, review=REVIEW_BAD_VERSE)
-        elif main_color == "blue" and rules["blue_means"] == "full_text":
-            b.add_full_text(no_emph, src)
         else:
             b.add_lower_third(chars, src)
 
@@ -355,7 +541,12 @@ def build(marks: list[Mark], full_text: str, cfg: dict, source: dict, pdf_title:
 
 def _main_color(chars):
     cols = [c.color for c in chars if not c.c.isspace()]
-    return max(set(cols), key=cols.count) if cols else "black"
+    if not cols:
+        return "black"
+    # 파란 통자막 안에 빨간 강조가 절반 이상 섞인 경우도 검정 글자가 전혀 없고 파란 글자가 있으면 파란 통자막으로 본다
+    if "blue" in cols and "black" not in cols:
+        return "blue"
+    return max(set(cols), key=cols.count)
 
 
 def _summary(items):
@@ -374,12 +565,14 @@ def parse_passage_text(text: str, sermon: dict):
         line = line.strip()
         if not line:
             continue
-        m = re.match(r"^(\d+)\s*[.:)]?\s*(.+)$", line)
+        m = re.match(r"^(\d+[ab]?)\s*[.:)]?\s*(.+)$", line)
         if m:
-            verses.append({"num": int(m.group(1)), "text": m.group(2).strip()})
+            tok = m.group(1)
+            vnum = int(tok) if tok.isdigit() else tok
+            verses.append({"num": vnum, "text": m.group(2).strip()})
         elif verses:
             verses[-1]["text"] += " " + line
     ref = sermon.get("passage") or ""
     book, ch, _ = bible.parse_main_passage(ref)
-    spec = ref.split(":", 1)[1] if ":" in ref else None
+    spec = ref.split(":", 1)[1].replace(" ", "") if ":" in ref else None
     return {"reference": ref, "book": book, "chapter": ch, "verse_spec": spec, "verses": verses}

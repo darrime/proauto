@@ -40,8 +40,9 @@ def page_html(item, page, idx, theme):
                  f'{lines}</div></div>')
         cls = "bg-stage"
     elif kind == "full_text":
-        lines = "".join(f"<div>{render_runs(l)}</div>" for l in page["lines"])
-        inner = f'<div class="fs" style="font-size:{fc["font_size"]}px;width:{fc["box_width"]}px">{lines}</div>'
+        lines = "".join(f"<div>{render_runs(l) or '&nbsp;'}</div>" for l in page["lines"])
+        al = fc.get("alignment", "center")
+        inner = f'<div class="fs" style="font-size:{fc["font_size"]}px;width:{fc["box_width"]}px;text-align:{al}">{lines}</div>'
         cls = "bg-paper"
     else:
         inner = f'<div class="img">{esc(item["image"]["slot"])}<small>이미지 자리</small></div>'

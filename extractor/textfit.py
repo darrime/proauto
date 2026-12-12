@@ -143,6 +143,7 @@ COMMA_END_RE = re.compile(r"[,，](?:[’”'\"])*$")
 # 연결어미로 끝나는 어절: ~고, ~며, ~서, ~면, ~데, ~지만, ~니까, ~기에, ~면서 …
 WEAK_END_RE = re.compile(r"(?:고|며|(?<![께에])서|면|데|지만|니까|기에|면서|도록|는데|으나)$")
 CLOSE_END_RE = re.compile(r"[)\]”’>](?:[.,])?$")
+LIST_HEAD_RE = re.compile(r"^(?:\d+\.|\(\d+\)|(?:첫|둘|셋|넷|다섯)째,?)$")
 OPEN_QUOTE = "“‘\"'"
 
 DEFAULT_WEIGHTS = {
@@ -162,11 +163,23 @@ DEFAULT_WEIGHTS = {
 
 def _break_cost(prev_word, next_word, w):
     t = plain(prev_word)
-    if STRONG_END_RE.search(t):
+    nt = plain(next_word) if next_word else ""
+    if LIST_HEAD_RE.match(t):
+        # '1.' / '(1)' / '첫째,' 만 줄 끝에 혼자 남기지 않기
+        return w["plain"] + 500
+    if (t.startswith("(") and ")" not in t) or (t.startswith("<") and ">" not in t):
+        # '(엡 / 2:9)'나 '<저자 / 이름>'처럼 짧은 괄호 출처 한가운데서 줄이 갈라지지 않게 한다
+        return w["plain"] + 300
+    if nt and LIST_HEAD_RE.match(nt):
+        # 다음 항목 번호('2.', '둘째,' 등) 앞에서는 자연스럽게 줄을 바꾼다
+        c = w["strong"]
+    elif nt.startswith("(") and (STRONG_END_RE.search(t) or CLOSE_END_RE.search(t)):
+        # 문장이나 따옴표 바로 뒤의 출처 괄호 '(엡 2:9)', '(삿 17:6)'만 다음 줄로 떨어지지 않게 붙인다
+        c = w["plain"] + 80
+    elif STRONG_END_RE.search(t):
         c = w["strong"]
     elif COMMA_END_RE.search(t) or CLOSE_END_RE.search(t):
         # 쉼표 뒤, 닫는 괄호/따옴표 뒤
-        c = w["comma"]
         c = w["comma"]
     elif WEAK_END_RE.search(t.rstrip("’”'\")")):
         c = w["weak"]
