@@ -77,7 +77,7 @@ header .meta{font-size:13px;color:#666}
 .chip.off{opacity:.35}
 main{padding:20px 28px}
 section h2{font-size:16px;margin:26px 0 10px;padding-left:8px;border-left:4px solid #8C1D40}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%%),1fr));gap:18px}
 .card{margin:0;background:#fff;border-radius:8px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .frame{width:100%%;aspect-ratio:16/9;overflow:hidden;position:relative;border-radius:4px}
 .slide{width:1920px;height:1080px;transform-origin:0 0;position:absolute;left:0;top:0;color:var(--txt);font-weight:700}
@@ -99,6 +99,7 @@ figcaption{font-size:13px;margin-top:8px;color:#444}
 .note{color:#777;margin-top:4px}
 .review{background:#fff4f2;border:1px solid #f3c7c0;border-radius:8px;padding:12px 16px;font-size:14px}
 .cues{font-size:13px;color:#555}
+@media (max-width:600px){header{padding:14px 16px;position:static}header h1{font-size:17px}main{padding:12px 14px}.grid{gap:12px}section h2{margin:18px 0 8px}.card{padding:8px}}
 """
 
 JS = """

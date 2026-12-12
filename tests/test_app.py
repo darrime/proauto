@@ -95,16 +95,29 @@ def _app():
 def test_app_start_screen():
     at = _app()
     assert not at.exception
-    assert any("원고 PDF를 올리거나" in i.value for i in at.info)
+    assert any("다윗의 물맷돌" in h.proto.body for h in at.get("html"))
+    labels = {b.label for b in at.button}
+    assert "샘플 원고로 해보기" in labels
+    assert not at.get("download_button"), "원고를 올리기 전에는 받을 파일이 없어야 함"
 
 
 def test_app_sample_flow():
     at = _app()
-    next(b for b in at.button if b.label == "샘플 원고 불러오기").click().run()
+    next(b for b in at.button if b.label == "샘플 원고로 해보기").click().run()
     assert not at.exception
-    assert {m.label for m in at.metric} >= {"성경구절", "하단자막"}
-    assert any("샘플 견본" in w.value for w in at.warning)
-    next(b for b in at.button if b.label == "ProPresenter 파일 만들기").click().run()
+    assert {"verse", "lower_third"} <= set(at.session_state["extracted"].doc["summary"])
+    assert any("샘플 견본" in c.value for c in at.caption)
+    next(b for b in at.button if b.label == "자막 파일 만들기").click().run()
     assert not at.exception
     assert not at.error
-    assert any(s.value.startswith("슬라이드") for s in at.success)
+    assert any(c.value.startswith("슬라이드") for c in at.caption)
+    assert "샘플견본.probundle" in [d.label for d in at.get("download_button")]
+    # 다시 실행해도(샘플 원고가 같으므로) 만든 파일이 남아 있어야 함
+    at.run()
+    assert "샘플견본.probundle" in [d.label for d in at.get("download_button")]
+
+
+def test_app_json_upload_goes_to_same_box():
+    """고친 자막 JSON도 원고 칸 하나로 올림 (확장자로 구분)."""
+    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    assert 'type=["pdf", "json"]' in src
