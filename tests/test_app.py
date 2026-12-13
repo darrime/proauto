@@ -27,7 +27,7 @@ def test_extract_pdf(extracted):
     assert {"verse", "lower_third", "full_text", "image"} <= {i["kind"] for i in doc["items"]}
     assert extracted.json_name == "샘플원고.자막.json"
     assert "<html" in extracted.preview_html
-    assert "미리보기는 실제 프레젠테이션 파일과 다를 수 있습니다." in extracted.preview_html
+    assert "미리보기는 참고용입니다. 실제 적용된 프레젠테이션과 달리 깨질 수 있습니다." in extracted.preview_html
     assert "만든 시각" not in extracted.preview_html and "테마:" not in extracted.preview_html
     assert json.loads(extracted.json_bytes)["items"] == doc["items"]
 

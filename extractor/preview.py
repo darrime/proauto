@@ -164,7 +164,7 @@ def render(doc: dict, theme: dict) -> str:
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>자막 미리보기 - {title}</title>
 <style>{css}</style></head><body>
-<header><h1>{title}</h1><div class="meta">미리보기는 실제 프레젠테이션 파일과 다를 수 있습니다.</div>
+<header><h1>{title}</h1><div class="meta">미리보기는 참고용입니다. 실제 적용된 프레젠테이션과 달리 깨질 수 있습니다.</div>
 <div class="chips">{chips}</div></header>
 <main>{review}{cues}{''.join(sections)}</main>
 <script>{JS}</script></body></html>"""
