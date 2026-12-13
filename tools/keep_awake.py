@@ -17,7 +17,7 @@ import sys
 import time
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Frame, Page, sync_playwright
 
 DEFAULT_URL = "https://proauto.streamlit.app/"
 WAKE_BUTTON = re.compile(r"get this app back up", re.I)
@@ -36,23 +36,34 @@ def click_wake_button(page: Page) -> bool:
     """잠든 화면의 깨우기 버튼이 보이면 누르고 True."""
     for frame in _frames(page):
         try:
-            button = frame.get_by_role("button", name=WAKE_BUTTON)
-            if button.count() and button.first.is_visible():
-                button.first.click(timeout=10_000)
-                return True
+            for button in (frame.get_by_role("button", name=WAKE_BUTTON), frame.get_by_text(WAKE_BUTTON)):
+                if button.count() and button.first.is_visible():
+                    button.first.click(timeout=10_000)
+                    return True
         except PlaywrightError:
             continue  # 화면이 바뀌는 중
     return False
 
 
-def app_is_ready(page: Page) -> bool:
+def ready_frame(page: Page) -> Frame | None:
+    """앱 화면이 뜬 프레임 (없으면 None)."""
     for frame in _frames(page):
         try:
             if frame.locator(APP_READY).count():
-                return True
+                return frame
         except PlaywrightError:
             continue
-    return False
+    return None
+
+
+def app_title(frame: Frame) -> str:
+    try:
+        heading = frame.locator("h1")
+        if heading.count():
+            return heading.first.inner_text(timeout=2000).strip()
+    except PlaywrightError:
+        pass
+    return frame.url
 
 
 def keep_awake(page: Page, url: str, timeout: float, stay: float, log=print) -> bool:
@@ -60,10 +71,11 @@ def keep_awake(page: Page, url: str, timeout: float, stay: float, log=print) -> 
     deadline = time.monotonic() + timeout
     last_click = None
     while time.monotonic() < deadline:
-        if app_is_ready(page):
-            log("앱이 깨어 있습니다." if last_click is None else "앱을 깨웠습니다.")
+        frame = ready_frame(page)
+        if frame:
             # 접속을 잠깐 유지해서 방문 기록이 남게 함
             page.wait_for_timeout(stay * 1000)
+            log(("앱이 깨어 있습니다" if last_click is None else "앱을 깨웠습니다") + f": {app_title(frame)}")
             return True
         if last_click is None or time.monotonic() - last_click > 60:
             if click_wake_button(page):
