@@ -131,7 +131,7 @@ st.html(f'<div class="hero">{PEBBLE}<h1>{TITLE}</h1></div>')
 
 # ---------------------------------------------------------------- 원고
 with st.container(border=True):
-    _step("원고", "HWP는 PDF로 저장해서")
+    _step("원고", "HWP는 PDF로 저장해서 올려주세요")
     mode = st.segmented_control("원고 종류", list(pipeline.MODES), format_func=pipeline.MODES.get,
                                 default="default", required=True, key="mode", label_visibility="collapsed",
                                 width="stretch") or "default"

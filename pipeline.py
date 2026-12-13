@@ -44,7 +44,7 @@ def source_stamp() -> dict[str, int]:
 SOURCE_STAMP = source_stamp()
 
 # 원고 종류(모드) → 화면 이름. 모드마다 분류 규칙(config)과 자막 규격(theme)이 다릅니다.
-MODES = {"default": "기본", "adult": "성인예배"}
+MODES = {"default": "다윗공동체", "adult": "성인예배"}
 _CONFIG_FILES = {"default": "config.json", "adult": "config_adult.json"}
 
 

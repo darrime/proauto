@@ -43,7 +43,7 @@ adult_only = pytest.mark.skipif(not _adult_ready(), reason="성인예배 모드 
 
 
 def test_modes():
-    assert pipeline.MODES == {"default": "기본", "adult": "성인예배"}
+    assert pipeline.MODES == {"default": "다윗공동체", "adult": "성인예배"}
     assert pipeline.config_path().name == "config.json"
     assert pipeline.config_path("adult").name == "config_adult.json"
     with pytest.raises(ValueError):
@@ -189,7 +189,7 @@ def test_app_mode_selector_and_rules():
     at = _app()
     group = next(g for g in at.get("button_group") if g.key == "mode")
     assert group.value == "default"
-    assert list(group.options) == ["기본", "성인예배"]
+    assert list(group.options) == ["다윗공동체", "성인예배"]
     assert any("파란 글씨" in m.value for m in at.markdown)
     _choose_mode(at, "성인예배")
     assert not at.exception
@@ -207,7 +207,7 @@ def test_app_adult_sample_flow():
     assert not at.exception and not at.error
     assert "샘플견본.probundle" in [d.label for d in at.get("download_button")]
     # 기본으로 바꾸면 다시 뽑고(모드가 추출 키에 들어감), 만든 파일은 다시 만들어야 함
-    _choose_mode(at, "기본")
+    _choose_mode(at, "다윗공동체")
     assert not at.exception
     assert at.session_state["extracted"].doc["meta"]["mode"] == "default"
     assert "샘플견본.probundle" not in [d.label for d in at.get("download_button")]
