@@ -33,6 +33,16 @@ from ppgen.template import load_template  # noqa: E402
 
 KIND_LABEL = {"verse": "성경구절", "lower_third": "하단자막", "full_text": "통자막", "image": "이미지"}
 
+
+def source_stamp() -> dict[str, int]:
+    """웹앱이 불러 쓰는 파이썬 파일(app.py 제외)과 수정 시각."""
+    files = [*ROOT.glob("*.py"), *EXTRACTOR.glob("*.py"), *(ROOT / "ppgen").glob("*.py")]
+    return {str(f): f.stat().st_mtime_ns for f in files if f.name != "app.py"}
+
+
+# 이 모듈을 읽은 때의 파일 수정 시각. app.py가 지금 파일과 비교해 바뀌었으면 모듈을 다시 읽습니다.
+SOURCE_STAMP = source_stamp()
+
 # 원고 종류(모드) → 화면 이름. 모드마다 분류 규칙(config)과 자막 규격(theme)이 다릅니다.
 MODES = {"default": "기본", "adult": "성인예배"}
 _CONFIG_FILES = {"default": "config.json", "adult": "config_adult.json"}

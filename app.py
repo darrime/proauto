@@ -7,11 +7,45 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import sys
+from pathlib import Path
 
 import streamlit as st
 
-import pipeline
-from ppgen.config import DEFAULTS
+APP_DIR = Path(__file__).resolve().parent
+
+
+def _drop_stale_modules() -> None:
+    """Streamlit Community Cloud는 새 코드를 받아도 서버를 다시 띄우지 않습니다. 그동안 화면을 연 사람이 없으면
+    app.py만 새로 읽히고 pipeline·extractor·ppgen 모듈은 옛 버전으로 남아 오류가 납니다.
+    pipeline을 읽은 뒤 파일이 바뀌었으면 이 앱의 모듈을 sys.modules에서 지워 다시 읽게 합니다."""
+    mod = sys.modules.get("pipeline")
+    if mod is None:
+        return
+    stamp = getattr(mod, "SOURCE_STAMP", None)
+
+    def mtime(path: str) -> int | None:
+        try:
+            return Path(path).stat().st_mtime_ns
+        except OSError:
+            return None
+
+    if isinstance(stamp, dict) and stamp and all(mtime(f) == t for f, t in stamp.items()):
+        return
+    for name, m in list(sys.modules.items()):
+        f = getattr(m, "__file__", None)
+        if not f or name == "__main__":
+            continue
+        path = Path(f).resolve()
+        # protobuf 정의(*_pb2)는 바뀌지 않고, 다시 읽으면 descriptor pool과 부딪칠 수 있어 그대로 둡니다
+        if APP_DIR in path.parents and not path.name.endswith("_pb2.py") and path.name != "app.py":
+            del sys.modules[name]
+
+
+_drop_stale_modules()
+
+import pipeline  # noqa: E402
+from ppgen.config import DEFAULTS  # noqa: E402
 
 TITLE = "다윗의 물맷돌"
 

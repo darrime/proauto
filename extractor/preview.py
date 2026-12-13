@@ -36,6 +36,8 @@ def page_html(item, page, idx, theme):
                 body.append(f'<div class="vl">{esc(lead)}{render_runs(l)}</div>')
         inner = (f'<div class="vtitle" style="font-size:{vc["title_font_size"]}px">{esc(item["title"])}</div>'
                  f'<div class="vbox" style="font-size:{vc["font_size"]}px;width:{vc["box_width"]}px">{"".join(body)}</div>')
+        if (theme.get("preview") or {}).get("rule_y") is not None:
+            inner = '<div class="rule"></div>' + inner
         cls = "bg-paper"
     elif kind == "lower_third":
         lines = "".join(f"<div>{render_runs(l)}</div>" for l in page["lines"])
@@ -114,9 +116,33 @@ document.querySelectorAll('.chip[data-t]').forEach(c=>c.onclick=()=>{c.classList
 """
 
 
+def _preview_css(theme: dict) -> str:
+    """theme.json의 "preview" 블록으로 화면 모양을 바꿉니다 (성인예배: 회색 물결 배경, 제목 아래 가는 선, 아래쪽 회색 바)."""
+    pv = theme.get("preview") or {}
+    if pv.get("style") != "adult":
+        return ""
+    bg = pv.get("background", "#b5b7b4")
+    tx, ty = pv.get("title_xy", [103, 204])
+    bx, by = pv.get("body_xy", [96, 357])
+    vt = theme.get("verse") or {}
+    line_h = vt.get("line_height_px") or round(vt.get("font_size", 60) * 1.42, 1)
+    waves = ("radial-gradient(70% 55% at 100% 112%, rgba(255,255,255,.34) 0 46%, rgba(255,255,255,0) 54%),"
+             "radial-gradient(95% 40% at 100% 128%, rgba(255,255,255,.22) 0 60%, rgba(255,255,255,0) 66%),"
+             "radial-gradient(34% 30% at -4% -6%, rgba(255,255,255,.36) 0 52%, rgba(255,255,255,0) 62%)")
+    return f"""
+body{{font-family:"NanumBarunGothic","Nanum Barun Gothic","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}}
+.bg-paper{{background:{waves},{bg}}}
+.vtitle{{left:{tx}px;top:{ty}px;font-weight:400;color:var(--em);line-height:73px}}
+.vbox{{left:{bx}px;top:{by}px;border-top:0;padding-top:5px;line-height:{line_h}px}}
+.rule{{position:absolute;left:0;right:0;top:{pv.get("rule_y", 315)}px;height:3px;background:rgba(110,112,109,.55);box-shadow:0 2px 0 rgba(255,255,255,.35)}}
+.bar{{top:{pv.get("bar_top", 824)}px;bottom:0;height:auto;background:{bg};border-top:6px solid var(--em)}}
+.lt{{line-height:1.45}}
+"""
+
+
 def render(doc: dict, theme: dict) -> str:
     meta = doc["meta"]
-    css = CSS % {"em": theme["colors"]["emphasis"], "txt": theme["colors"]["text"]}
+    css = CSS % {"em": theme["colors"]["emphasis"], "txt": theme["colors"]["text"]} + _preview_css(theme)
     chips = "".join(f'<span class="chip" data-t="{esc(k)}">{esc(TYPE_LABEL.get(k, k))} {esc(v["pages"])}</span>'
                     for k, v in doc["summary"].items())
     review = ""

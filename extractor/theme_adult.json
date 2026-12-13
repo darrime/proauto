@@ -48,6 +48,15 @@
     "line_spacing_pt": 7.5,
     "alignment": "center"
   },
+  "preview": {
+    "_설명": "미리보기 화면 모양 (성인예배 번들의 배경·글상자 위치를 흉내 냄). 실제 배경 이미지는 쓰지 않습니다.",
+    "style": "adult",
+    "background": "#b5b7b4",
+    "title_xy": [103, 204],
+    "body_xy": [96, 357],
+    "rule_y": 315,
+    "bar_top": 824
+  },
   "propresenter": {
     "looks": {
       "lower_third": "하단광고",

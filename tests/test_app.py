@@ -211,3 +211,26 @@ def test_app_adult_sample_flow():
     assert not at.exception
     assert at.session_state["extracted"].doc["meta"]["mode"] == "default"
     assert "샘플견본.probundle" not in [d.label for d in at.get("download_button")]
+
+
+def test_app_reloads_stale_modules():
+    """Streamlit Cloud가 새 코드를 받은 뒤에도 옛 pipeline 모듈(MODES 없음)이 sys.modules에 남아 있는 경우.
+    app.py가 바뀐 파일을 알아채고 모듈을 다시 읽어야 함 (이 파일의 마지막 시험: 모듈을 바꿔 끼우므로)."""
+    import sys
+    import types
+    saved = {k: v for k, v in sys.modules.items()
+             if getattr(v, "__file__", None) and ROOT in Path(v.__file__).resolve().parents}
+    stale = types.ModuleType("pipeline")
+    stale.__file__ = str(ROOT / "pipeline.py")
+    sys.modules["pipeline"] = stale
+    try:
+        at = _app()
+        assert not at.exception
+        assert sys.modules["pipeline"] is not stale
+        assert hasattr(sys.modules["pipeline"], "MODES")
+    finally:
+        for k in [k for k, v in sys.modules.items()
+                  if getattr(v, "__file__", None) and ROOT in Path(v.__file__).resolve().parents]:
+            if k not in saved:
+                del sys.modules[k]
+        sys.modules.update(saved)
