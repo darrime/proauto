@@ -66,10 +66,12 @@ def app_title(frame: Frame) -> str:
     return frame.url
 
 
-def keep_awake(page: Page, url: str, timeout: float, stay: float, log=print) -> bool:
+def keep_awake(page: Page, url: str, timeout: float, stay: float, reload_every: float = 120,
+               log=print) -> bool:
     page.goto(url, wait_until="domcontentloaded", timeout=90_000)
     deadline = time.monotonic() + timeout
     last_click = None
+    last_action = time.monotonic()  # 마지막으로 페이지를 열거나 버튼을 누른 때
     while time.monotonic() < deadline:
         frame = ready_frame(page)
         if frame:
@@ -79,10 +81,24 @@ def keep_awake(page: Page, url: str, timeout: float, stay: float, log=print) -> 
             return True
         if last_click is None or time.monotonic() - last_click > 60:
             if click_wake_button(page):
-                last_click = time.monotonic()
+                last_click = last_action = time.monotonic()
                 log("잠들어 있어서 깨우기 버튼을 눌렀습니다. 앱이 뜨길 기다립니다...")
+        if time.monotonic() - last_action > reload_every:
+            # main에 새 커밋이 올라가 앱이 다시 뜨는 중이면 새로고침해야 붙는 일이 있음
+            log("앱이 아직 안 떠서 새로고침합니다.")
+            try:
+                page.reload(wait_until="domcontentloaded", timeout=90_000)
+            except PlaywrightError as e:
+                log(f"새로고침 실패: {e}")
+            last_action = time.monotonic()
         page.wait_for_timeout(3000)
-    log(f"{timeout:.0f}초 안에 앱 화면이 뜨지 않았습니다.")
+    log(f"{timeout:.0f}초 안에 앱 화면이 뜨지 않았습니다. 마지막 화면 글자:")
+    for frame in _frames(page):
+        try:
+            text = " ".join(frame.locator("body").inner_text(timeout=2000).split())
+        except PlaywrightError:
+            continue
+        log(f"  [{frame.url}] {text[:300] or '(빈 화면)'}")
     return False
 
 
@@ -90,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("url", nargs="?", default=DEFAULT_URL)
     ap.add_argument("--channel", help="설치된 브라우저 사용 (예: chrome)")
-    ap.add_argument("--timeout", type=float, default=300, help="앱이 뜰 때까지 기다릴 초 (기본 300)")
+    ap.add_argument("--timeout", type=float, default=480, help="앱이 뜰 때까지 기다릴 초 (기본 480)")
+    ap.add_argument("--reload-every", type=float, default=120, help="앱이 안 뜨면 새로고침할 간격(초, 기본 120)")
     ap.add_argument("--stay", type=float, default=20, help="앱이 뜬 뒤 머무를 초 (기본 20)")
     ap.add_argument("--screenshot", help="끝난 화면을 저장할 경로")
     args = ap.parse_args(argv)
@@ -99,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         browser = p.chromium.launch(channel=args.channel) if args.channel else p.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         try:
-            ok = keep_awake(page, args.url, args.timeout, args.stay)
+            ok = keep_awake(page, args.url, args.timeout, args.stay, args.reload_every)
         except PlaywrightError as e:
             print(f"앱을 열지 못했습니다: {e}")
             ok = False
