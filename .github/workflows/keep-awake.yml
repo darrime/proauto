@@ -1,0 +1,48 @@
+# 웹앱(proauto.streamlit.app)이 잠들지 않게 깨웁니다.
+# Streamlit Community Cloud 앱은 12시간 동안 방문이 없으면 잠듭니다.
+# GitHub 예약 실행은 늦어지거나 빠지는 일이 있어서 넉넉하게 4시간마다 엽니다.
+# 앱이 끝내 안 뜨면 실패로 끝나고 GitHub가 알림 메일을 보냅니다.
+name: 웹앱 깨우기
+
+on:
+  schedule:
+    - cron: "17 */4 * * *" # 4시간마다 (UTC 기준 17분, 한국 시간 1·5·9·13·17·21시 17분)
+  workflow_dispatch: # Actions 탭에서 바로 실행
+  push: # 시험용 (main에 올리기 전에 지움)
+    branches: [claude/keep-awake]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-awake
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install "playwright==1.66.0"
+      # 러너에 깔린 크롬을 씀
+      - run: python tools/keep_awake.py --channel chrome --screenshot keep-awake.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: keep-awake-screenshot
+          path: keep-awake.png
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # 공개 레포는 60일 동안 커밋이 없으면 예약 실행이 저절로 꺼지므로 매번 다시 켜 둠
+  stay-enabled:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keep-awake.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

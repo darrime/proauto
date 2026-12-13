@@ -105,6 +105,11 @@ python -m ppgen make 원고.자막.json --template 견본.probundle --format bot
 2. **Create app → Deploy a public app from GitHub**에서 이 레포, 브랜치 `main`, 파일 `app.py`를 고릅니다.
 3. Advanced settings에서 Python 3.12를 고르고 **Deploy**를 누릅니다.
 
+Community Cloud 앱은 12시간 동안 방문이 없으면 잠듭니다. 그래서 GitHub Actions의 **웹앱 깨우기**
+(`.github/workflows/keep-awake.yml`)가 4시간마다 헤드리스 브라우저로 앱을 열고, 잠들어 있으면 깨우기 버튼을 누릅니다
+(`tools/keep_awake.py`). 바로 깨우려면 레포의 Actions 탭 → 웹앱 깨우기 → **Run workflow**를 누르세요.
+앱이 끝내 안 뜨면 실행이 실패로 끝나고 GitHub가 메일을 보냅니다. 앱 주소가 바뀌면 `tools/keep_awake.py`의 `DEFAULT_URL`을 고치세요.
+
 ## 시험
 
 ```bash
