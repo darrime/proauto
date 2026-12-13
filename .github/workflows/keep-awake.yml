@@ -8,8 +8,6 @@ on:
   schedule:
     - cron: "17 */4 * * *" # 4시간마다 (UTC 기준 17분, 한국 시간 1·5·9·13·17·21시 17분)
   workflow_dispatch: # Actions 탭에서 바로 실행
-  push: # 시험용 (main에 올리기 전에 지움)
-    branches: [claude/keep-awake]
 
 permissions:
   contents: read
