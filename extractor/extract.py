@@ -234,11 +234,12 @@ def _is_blue_dominant(chars: list[Char]) -> bool:
     return bool(cols) and cols.count("blue") * 2 >= len(cols)
 
 
-def _runs(paragraphs, pred, kind, join_hard_breaks_for_blue=False):
+def _runs(paragraphs, pred, kind, join_hard_breaks_for_blue=False, join_hard_breaks=False):
     """pred가 참인 글자가 이어지는 구간을 모은다.
 
     - 같은 줄 안의 공백(' ', '\\t')은 이어준다.
     - 강제 개행('\\n')에서는 기본적으로 끊되, 파란 통자막처럼 여러 줄이 한 슬라이드인 경우는 잇는다.
+      join_hard_breaks=True면 다음 줄도 표시되어 있을 때 항상 잇는다(성인예배: 여러 줄 빨간 성경구절).
     - 쪽이 넘어가며 문단이 이어지는 경우(앞 쪽 끝과 다음 쪽 시작이 모두 표시됨)는 잇는다.
     """
     marks, cur = [], None
@@ -257,10 +258,10 @@ def _runs(paragraphs, pred, kind, join_hard_breaks_for_blue=False):
             if ch.c == "\n":
                 if cur is not None:
                     nxt_real = next((c for c in para[idx + 1:] if not c.c.isspace()), None)
-                    keep_joining = (
-                        join_hard_breaks_for_blue
-                        and nxt_real is not None and pred(nxt_real)
-                        and (_is_blue_dominant(cur.chars) or nxt_real.color == "blue")
+                    keep_joining = nxt_real is not None and pred(nxt_real) and (
+                        join_hard_breaks
+                        or (join_hard_breaks_for_blue
+                            and (_is_blue_dominant(cur.chars) or nxt_real.color == "blue"))
                     )
                     if keep_joining:
                         cur.chars.append(ch)
@@ -291,10 +292,17 @@ def extract_marks(pdf_path: str, cfg: dict) -> tuple[list[Mark], str]:
     index_of = {id(c): i for i, c in enumerate(full_chars)}
 
     marks = []
-    # 형광펜과 밑줄이 동시에 칠해진 대지 제목이 두 번 나오지 않도록 형광펜 글자는 밑줄/색 추출에서 제외
-    marks += _runs(paragraphs, lambda c: c.underline and not c.highlight, "underline", join_hard_breaks_for_blue=True)
-    marks += _runs(paragraphs, lambda c: c.color in ("red", "blue") and not c.underline and not c.highlight, "color",
-                   join_hard_breaks_for_blue=True)
+    if cfg.get("rules", {}).get("mode") == "adult":
+        # 성인예배: 빨간 글씨(밑줄 포함)가 자막. 검은 밑줄은 설교자 표시일 뿐 자막이 아니다.
+        marks += _runs(paragraphs, lambda c: c.color == "red" and not c.highlight, "color", join_hard_breaks=True)
+        marks += _runs(paragraphs, lambda c: c.color == "blue" and not c.highlight, "color",
+                       join_hard_breaks_for_blue=True)
+    else:
+        # 형광펜과 밑줄이 동시에 칠해진 대지 제목이 두 번 나오지 않도록 형광펜 글자는 밑줄/색 추출에서 제외
+        marks += _runs(paragraphs, lambda c: c.underline and not c.highlight, "underline",
+                       join_hard_breaks_for_blue=True)
+        marks += _runs(paragraphs, lambda c: c.color in ("red", "blue") and not c.underline and not c.highlight,
+                       "color", join_hard_breaks_for_blue=True)
     marks += _runs(paragraphs, lambda c: c.highlight, "highlight", join_hard_breaks_for_blue=False)
     for m in marks:
         real_first = next((c for c in m.chars if c.c != "\n" and id(c) in index_of), m.chars[0])

@@ -1,0 +1,57 @@
+{
+  "_설명": "성인예배 자막 테마. 교회 성인예배 번들(NanumBarunGothic, 1920x1080)에서 잰 값입니다. 자막 추출(줄/장 나누기)과 ProPresenter 파일 생성이 함께 읽습니다.",
+  "name": "성인예배 (NanumBarunGothic)",
+  "canvas": {
+    "width": 1920,
+    "height": 1080
+  },
+  "font": {
+    "family": "NanumBarunGothic",
+    "face": "Bold",
+    "shadow": true
+  },
+  "colors": {
+    "text": "#0D0D0D",
+    "emphasis": "#66142C"
+  },
+  "verse": {
+    "_설명": "성경구절 통자막: 제목 55pt(강조색), 본문 60pt, 좌측 정렬, 한 장 최대 8줄. 둘째 줄부터 절 번호 폭만큼 들여씀(auto). 절 사이 빈 줄 한 줄.",
+    "font_size": 60,
+    "title_font_size": 55,
+    "box_width": 1746,
+    "max_rows": 8,
+    "line_spacing": 1.425,
+    "line_height_px": 85.5,
+    "pad_px": 10.5,
+    "alignment": "left",
+    "number_format": "{num}. ",
+    "continuation_indent": "auto",
+    "blank_line_between_verses": "always",
+    "quote_style": "straight"
+  },
+  "lower_third": {
+    "_설명": "하단자막바: 63pt, 가운데 정렬, 한 장에 2줄까지. 넘치면 통자막(full_text)으로",
+    "font_size": 63,
+    "box_width": 1643,
+    "max_lines": 2,
+    "max_pages": 1,
+    "line_spacing_pt": 7.5,
+    "alignment": "center",
+    "two_line_box": [859, 191],
+    "line_step": 91
+  },
+  "full_text": {
+    "_설명": "통자막: 하단자막에 넘치는 긴 빨간 글씨. 검은 글씨(밑줄은 강조색), 가운데 정렬",
+    "font_size": 55,
+    "box_width": 1600,
+    "max_rows": 7,
+    "line_spacing_pt": 7.5,
+    "alignment": "center"
+  },
+  "propresenter": {
+    "looks": {
+      "lower_third": "하단광고",
+      "fullscreen": "통자막"
+    }
+  }
+}

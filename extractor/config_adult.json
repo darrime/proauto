@@ -1,0 +1,42 @@
+{
+  "_설명": "성인예배 원고용 분류 규칙. 빨간 글씨가 모두 자막이고, 빨간 글씨 속 밑줄이 강조색입니다. 글자 폭·줄바꿈 값은 config.json과 같습니다.",
+  "theme": "theme_adult.json",
+  "rules": {
+    "_설명": "원고 표시 → 자막 유형 규칙 (성인예배). 빨간 글씨 = 자막: 절 번호로 시작하거나 [책 장:절] 머리가 있으면 성경구절, 하단자막 한 장(2줄)에 들어가면 하단자막, 넘치면 통자막. 검은 밑줄은 자막이 아닙니다.",
+    "mode": "adult",
+    "image_cue_pattern": "\\[\\s*((?:그림|지도|사진|이미지)\\s*(?:\\d+(?:\\s*[,~-]\\s*\\d+)*)?)(?:\\s*(ON|OFF))?\\s*\\]|\\(\\s*((?:그림|지도|사진|이미지)\\s*(?:\\d+(?:\\s*[,~-]\\s*\\d+)*)?)\\s+(ON|OFF)\\s*\\)",
+    "note_cue_max_length": 10,
+    "blue_means": "full_text",
+    "emphasis_by": "underline",
+    "emphasis_color": "red",
+    "heading_as_lower_third": true,
+    "emit_image_slots": true,
+    "max_verse_number": 176
+  },
+  "char_em": {
+    "_설명": "글자 종류별 폭(글자 크기 대비). 나눔바른고딕 Bold의 실제 글자 폭입니다(성인예배 번들 글꼴). 따옴표·기타는 넘치지 않게 조금 넉넉히.",
+    "hangul": 0.892,
+    "cjk": 1.0,
+    "upper": 0.64,
+    "lower": 0.52,
+    "digit": 0.583,
+    "space": 0.224,
+    "narrow_punct": 0.297,
+    "quote": 0.45,
+    "paren": 0.446,
+    "other": 0.62
+  },
+  "line_break": {
+    "_설명": "줄바꿈 비용. 값이 클수록 그 위치에서 덜 끊습니다. 교회 실제 자막 파일에 맞춘 기본값이라 보통은 고칠 필요가 없습니다.",
+    "line": 150,
+    "strong": 0,
+    "comma": 15,
+    "weak": 30,
+    "plain": 140,
+    "genitive": 40,
+    "ragged": 120,
+    "short_line": 100,
+    "split_em": 120,
+    "short_last": 60
+  }
+}

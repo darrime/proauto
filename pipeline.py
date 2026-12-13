@@ -33,12 +33,33 @@ from ppgen.template import load_template  # noqa: E402
 
 KIND_LABEL = {"verse": "성경구절", "lower_third": "하단자막", "full_text": "통자막", "image": "이미지"}
 
+# 원고 종류(모드) → 화면 이름. 모드마다 분류 규칙(config)과 자막 규격(theme)이 다릅니다.
+MODES = {"default": "기본", "adult": "성인예배"}
+_CONFIG_FILES = {"default": "config.json", "adult": "config_adult.json"}
+
 
 # ---------------------------------------------------------------- 설정
-def load_settings() -> tuple[dict, dict]:
+def _mode(mode: str | None) -> str:
+    mode = mode or "default"
+    if mode not in MODES:
+        raise ValueError(f"알 수 없는 모드: {mode} ({', '.join(MODES)} 중 하나)")
+    return mode
+
+
+def config_path(mode: str | None = "default") -> Path:
+    return EXTRACTOR / _CONFIG_FILES[_mode(mode)]
+
+
+def load_settings(mode: str | None = "default") -> tuple[dict, dict]:
     """(분류 규칙 config, 테마 theme). theme은 config["theme"]에도 들어 있습니다."""
-    cfg = proauto.load_config(str(EXTRACTOR / "config.json"))
+    cfg = proauto.load_config(str(config_path(mode)))
     return cfg, cfg["theme"]
+
+
+def doc_mode(doc: dict) -> str:
+    """자막 데이터에 적힌 모드 (없으면 기본)."""
+    m = ((doc or {}).get("meta") or {}).get("mode")
+    return m if m in MODES else "default"
 
 
 # ---------------------------------------------------------------- A/B: 자막 추출
@@ -54,8 +75,10 @@ class Extracted:
         return json.dumps(self.doc, ensure_ascii=False, indent=1).encode("utf-8")
 
 
-def extract_pdf(pdf_bytes: bytes, filename: str, passage_text: str | None = None) -> Extracted:
-    """원고 PDF 내용 → 자막 데이터와 미리보기 HTML."""
+def extract_pdf(pdf_bytes: bytes, filename: str, passage_text: str | None = None,
+                mode: str | None = "default") -> Extracted:
+    """원고 PDF 내용 → 자막 데이터와 미리보기 HTML. mode: "default"(기본) / "adult"(성인예배)."""
+    mode = _mode(mode)
     base = Path(filename).stem or "원고"
     with tempfile.TemporaryDirectory(prefix="proauto-") as tmp:
         pdf_path = Path(tmp) / (safe_filename(base) + ".pdf")
@@ -65,26 +88,31 @@ def extract_pdf(pdf_bytes: bytes, filename: str, passage_text: str | None = None
             passage_path = Path(tmp) / "passage.txt"
             passage_path.write_text(passage_text, encoding="utf-8")
         doc, _jp, hp = proauto.run(str(pdf_path), out_dir=tmp,
-                                   config_path=str(EXTRACTOR / "config.json"),
+                                   config_path=str(config_path(mode)),
                                    passage_path=str(passage_path) if passage_path else None)
         html = Path(hp).read_text(encoding="utf-8")
     doc["meta"]["source_file"] = filename
+    doc["meta"].setdefault("mode", mode)
     return Extracted(doc=doc, preview_html=html, json_name=f"{base}.자막.json",
                      html_name=f"{base}.미리보기.html")
 
 
-def sample_pdf_bytes() -> bytes:
-    """표시가 들어간 가짜 원고 PDF (시험용)."""
+def sample_pdf_bytes(mode: str | None = "default") -> bytes:
+    """표시가 들어간 가짜 원고 PDF (시험용). 성인예배 모드는 성인예배 원고 모양의 견본."""
+    if _mode(mode) == "adult":
+        from sample_pdf import make_adult_sample_pdf
+        return make_adult_sample_pdf()
     from sample_pdf import make_sample_pdf
     return make_sample_pdf()
 
 
-def from_json(json_bytes: bytes, filename: str) -> Extracted:
-    """이미 만든(또는 고친) ~.자막.json을 그대로 씁니다."""
+def from_json(json_bytes: bytes, filename: str, mode: str | None = None) -> Extracted:
+    """이미 만든(또는 고친) ~.자막.json을 그대로 씁니다. 모드는 자막 데이터에 적힌 것, 없으면 mode."""
     doc = json.loads(json_bytes.decode("utf-8-sig"))
     if doc.get("schema") != "proauto.subtitles/v1":
         raise ValueError("자막 데이터 형식이 아닙니다 (schema가 proauto.subtitles/v1이어야 함)")
-    _cfg, theme = load_settings()
+    has_mode = ((doc.get("meta") or {}).get("mode")) in MODES
+    _cfg, theme = load_settings(doc_mode(doc) if has_mode else mode)
     base = Path(filename).name
     for suffix in (".json", ".자막"):
         if base.endswith(suffix):
@@ -140,9 +168,9 @@ class Built:
 
 def build_files(doc: dict, template: TemplateSource, *, fmt: str = "bundle", name: str = "",
                 looks: dict | None = None, images: dict[str, bytes] | None = None,
-                image_placeholder: bool = False) -> Built:
-    """자막 데이터 + 견본 → .probundle / .pro 파일 내용."""
-    _cfg, theme = load_settings()
+                image_placeholder: bool = False, mode: str | None = None) -> Built:
+    """자막 데이터 + 견본 → .probundle / .pro 파일 내용. mode가 없으면 자막 데이터에 적힌 모드."""
+    _cfg, theme = load_settings(mode or doc_mode(doc))
     theme = copy.deepcopy(theme)
     pp = theme.setdefault("propresenter", {})
     if looks:

@@ -70,9 +70,27 @@ def _use_sample() -> None:
 
 
 @st.cache_data(show_spinner=False)
-def _sample_pdf() -> bytes:
+def _sample_pdf(mode: str) -> bytes:
     # 만들 때마다 PDF 생성 시각이 달라지므로 한 번 만든 것을 계속 씁니다.
-    return pipeline.sample_pdf_bytes()
+    return pipeline.sample_pdf_bytes(mode)
+
+
+RULES = {
+    "default": """
+- 밑줄 → 하단자막
+- 밑줄 + `(1절)`·`(롬 3:24)` → 성경구절
+- 파란 글씨 → 통자막
+- 빨간 글씨 → 강조색
+- 빨간 `[그림1 ON]` → 이미지 자리
+- 노란 형광펜 → 설교 제목·대지
+""",
+    "adult": """
+- 빨간 글씨 → 자막 (짧으면 하단자막, 길면 통자막)
+- 빨간 글씨 + 절 번호 `3 …`·`[롬 8:28]` → 성경구절
+- 빨간 글씨 속 밑줄 → 강조색
+- 검은 밑줄 → 자막 아님
+""",
+}
 
 
 st.html(f'<div class="hero">{PEBBLE}<h1>{TITLE}</h1></div>')
@@ -80,19 +98,15 @@ st.html(f'<div class="hero">{PEBBLE}<h1>{TITLE}</h1></div>')
 # ---------------------------------------------------------------- 원고
 with st.container(border=True):
     _step("원고", "HWP는 PDF로 저장해서")
+    mode = st.segmented_control("원고 종류", list(pipeline.MODES), format_func=pipeline.MODES.get,
+                                default="default", required=True, key="mode", label_visibility="collapsed",
+                                width="stretch") or "default"
     upload = st.file_uploader("원고 PDF 또는 자막 JSON", type=["pdf", "json"], key="src",
                               label_visibility="collapsed")
     with st.container(horizontal=True, gap="small"):
         st.button("샘플 원고로 해보기", type="tertiary", on_click=_use_sample)
         with st.popover("표시 규칙", type="tertiary"):
-            st.markdown("""
-- 밑줄 → 하단자막
-- 밑줄 + `(1절)`·`(롬 3:24)` → 성경구절
-- 파란 글씨 → 통자막
-- 빨간 글씨 → 강조색
-- 빨간 `[그림1 ON]` → 이미지 자리
-- 노란 형광펜 → 설교 제목·대지
-""")
+            st.markdown(RULES[mode])
 
 with st.expander("옵션"):
     tpl_upload = st.file_uploader("견본 번들 · 프로젝트 파일 (.probundle / .pro)", type=["probundle", "pro"],
@@ -119,7 +133,7 @@ if upload is not None:
     kind = "json" if upload.name.lower().endswith(".json") else "pdf"
     source = (kind, upload.getvalue(), upload.name)
 elif st.session_state.get("use_sample_pdf"):
-    source = ("pdf", _sample_pdf(), "샘플원고.pdf")
+    source = ("pdf", _sample_pdf(mode), "샘플원고.pdf")
 
 if source is None:
     st.html('<p class="foot">올린 파일은 저장하지 않아요</p>')
@@ -127,18 +141,20 @@ if source is None:
 
 # ---------------------------------------------------------------- 자막 추출 (세션에만 보관)
 kind, data, fname = source
-key = _hash(kind, data, fname, passage if kind == "pdf" else "")
+key = _hash(kind, data, fname, passage if kind == "pdf" else "", mode)
 if st.session_state.get("extract_key") != key:
     try:
         with st.spinner("자막 뽑는 중…"):
-            ex = (pipeline.extract_pdf(data, fname, passage) if kind == "pdf"
-                  else pipeline.from_json(data, fname))
+            ex = (pipeline.extract_pdf(data, fname, passage, mode=mode) if kind == "pdf"
+                  else pipeline.from_json(data, fname, mode=mode))
     except Exception as e:
         st.error(f"원고를 읽지 못했어요: {e}")
         st.stop()
     st.session_state.update(extract_key=key, extracted=ex, built=None, built_key=None)
 ex: pipeline.Extracted = st.session_state["extracted"]
 doc = ex.doc
+# 자막 JSON은 만들 때의 모드를 따름
+doc_mode = pipeline.doc_mode(doc) if (doc.get("meta") or {}).get("mode") in pipeline.MODES else mode
 
 with st.container(border=True):
     _step("미리보기", fname)
@@ -169,8 +185,8 @@ with st.container(border=True):
     if template.is_sample:
         st.caption("교회 견본은 위 옵션에서 올려 주세요.")
 
-    bkey = _hash(key, template.label, len(template.bundle.pro_bytes), fmt, pres_name, looks["lower_third"],
-                 looks["fullscreen"], placeholder, *sorted(images_map),
+    bkey = _hash(key, doc_mode, template.label, len(template.bundle.pro_bytes), fmt, pres_name,
+                 looks["lower_third"], looks["fullscreen"], placeholder, *sorted(images_map),
                  *(images_map[k] for k in sorted(images_map)))
     built = st.session_state.get("built")
     if built is None or st.session_state.get("built_key") != bkey:
@@ -178,7 +194,7 @@ with st.container(border=True):
             try:
                 with st.spinner("슬라이드 만드는 중…"):
                     built = pipeline.build_files(doc, template, fmt=fmt, name=pres_name.strip(), looks=looks,
-                                                 images=images_map, image_placeholder=placeholder)
+                                                 images=images_map, image_placeholder=placeholder, mode=doc_mode)
                 st.session_state.update(built=built, built_key=bkey)
             except Exception as e:
                 st.error(f"파일을 만들지 못했어요: {e}")

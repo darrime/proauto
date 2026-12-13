@@ -30,6 +30,44 @@ def test_extract_pdf(extracted):
     assert json.loads(extracted.json_bytes)["items"] == doc["items"]
 
 
+def _adult_ready() -> bool:
+    """성인예배 모드 파일(분류 규칙, 견본 원고)이 있는지."""
+    try:
+        import sample_pdf
+    except ImportError:
+        return False
+    return hasattr(sample_pdf, "make_adult_sample_pdf") and pipeline.config_path("adult").is_file()
+
+
+adult_only = pytest.mark.skipif(not _adult_ready(), reason="성인예배 모드 파일이 아직 없음")
+
+
+def test_modes():
+    assert pipeline.MODES == {"default": "기본", "adult": "성인예배"}
+    assert pipeline.config_path().name == "config.json"
+    assert pipeline.config_path("adult").name == "config_adult.json"
+    with pytest.raises(ValueError):
+        pipeline.load_settings("other")
+
+
+def test_default_mode_recorded(extracted):
+    assert extracted.doc["meta"]["mode"] == "default"
+
+
+@adult_only
+def test_adult_extract_and_build():
+    ex = pipeline.extract_pdf(pipeline.sample_pdf_bytes("adult"), "성인원고.pdf", mode="adult")
+    doc = ex.doc
+    assert doc["meta"]["mode"] == "adult"
+    assert {"verse", "lower_third"} <= {i["kind"] for i in doc["items"]}
+    _cfg, theme = pipeline.load_settings("adult")
+    assert theme["colors"]["emphasis"] == "#66142C"
+    built = pipeline.build_files(doc, pipeline.sample_template(), fmt="pro")   # 모드는 자막 데이터에서
+    assert built.slides and not any("알 수 없는" in w for w in built.warnings)
+    again = pipeline.from_json(ex.json_bytes, "성인원고.자막.json")
+    assert again.doc["meta"]["mode"] == "adult"
+
+
 def test_extract_with_passage():
     ex = pipeline.extract_pdf(pipeline.sample_pdf_bytes(), "a.pdf", passage_text="1 첫째 절\n2 둘째 절\n")
     assert ex.doc["sections"][0]["kind"] == "reading"
@@ -138,3 +176,38 @@ def test_app_builds_from_template_in_options(tmp_path, monkeypatch):
     assert not at.exception and not at.error
     labels = [d.label for d in at.get("download_button")]
     assert labels[-1].endswith(".pro") and not any(x.endswith(".probundle") for x in labels)
+
+
+def _choose_mode(at, label):
+    group = next(g for g in at.get("button_group") if g.key == "mode")
+    value = next(k for k, v in pipeline.MODES.items() if v == label)
+    group.set_value(value).run()
+    return at
+
+
+def test_app_mode_selector_and_rules():
+    at = _app()
+    group = next(g for g in at.get("button_group") if g.key == "mode")
+    assert group.value == "default"
+    assert list(group.options) == ["기본", "성인예배"]
+    assert any("파란 글씨" in m.value for m in at.markdown)
+    _choose_mode(at, "성인예배")
+    assert not at.exception
+    rules = " ".join(m.value for m in at.markdown)
+    assert "검은 밑줄" in rules and "파란 글씨" not in rules
+
+
+@adult_only
+def test_app_adult_sample_flow():
+    at = _choose_mode(_app(), "성인예배")
+    next(b for b in at.button if b.label == "샘플 원고로 해보기").click().run()
+    assert not at.exception
+    assert at.session_state["extracted"].doc["meta"]["mode"] == "adult"
+    next(b for b in at.button if b.label == "자막 파일 만들기").click().run()
+    assert not at.exception and not at.error
+    assert "샘플견본.probundle" in [d.label for d in at.get("download_button")]
+    # 기본으로 바꾸면 다시 뽑고(모드가 추출 키에 들어감), 만든 파일은 다시 만들어야 함
+    _choose_mode(at, "기본")
+    assert not at.exception
+    assert at.session_state["extracted"].doc["meta"]["mode"] == "default"
+    assert "샘플견본.probundle" not in [d.label for d in at.get("download_button")]

@@ -1,6 +1,7 @@
 """견본(교회 번들)에서 유형별 견본 슬라이드를 찾습니다.
 
-- 하단자막(lower_third): 청중 외형이 하단자막용(기본 "하단광고")이고 글자가 한 줄인 슬라이드
+- 하단자막(lower_third): 청중 외형이 하단자막용(기본 "하단광고")이고 첫 글상자의 글자가 한 줄인 슬라이드
+  (안 쓰는 글상자가 뒤에 더 있어도 됨. 글자는 첫 글상자에만 넣음)
 - 성경구절(verse): 청중 외형이 통자막용(기본 "통자막")이고 글상자가 2개(제목, 본문)인 슬라이드
 - 통자막(full_text): 성경구절 견본에서 제목 글상자를 뺀 것
 - 이미지(image): 성경구절 견본에서 글상자를 모두 뺀 것 (배경 미디어 작업을 이미지로 바꿔 씀)
@@ -127,7 +128,9 @@ def load_template(bundle: Bundle, cfg: dict) -> Template:
         for e in tes:
             hints.update(expanded_color_entries(e.element.text.rtf_data))
         look = look_name(cue)
-        if "lower_third" not in protos and look == lower_look and len(tes) == 1:
+        # 하단자막 견본: 첫 글상자(바뀌는 글자)가 한 줄. 뒤에 안 쓰는 글상자가 더 붙어 있어도 됨
+        # (예: 바 뒤에 가려진 지난 문구 글상자). 글자는 첫 글상자에만 넣습니다.
+        if "lower_third" not in protos and look == lower_look and tes:
             if len(rtf_plain_lines(tes[0].element.text.rtf_data)) == 1:
                 protos["lower_third"] = cue
         if "verse" not in protos and look == full_look and len(tes) == 2 and media_actions(cue):

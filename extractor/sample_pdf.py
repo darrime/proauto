@@ -235,19 +235,30 @@ class _Writer:
         return self.font.text_length(text, fontsize=FONT_SIZE)
 
     def paragraph(self, segments):
+        """문단 하나를 쓴다. 글 안의 '\\n'은 강제 줄바꿈(문단 간격 없이 다음 줄)."""
         chars = [(c, st) for text, st in segments for c in text]
-        lines, cur, cur_w = [], [], 0.0
+        hard_lines, cur_hard = [], []
+        for ch in chars:
+            if ch[0] == "\n":
+                hard_lines.append(cur_hard)
+                cur_hard = []
+            else:
+                cur_hard.append(ch)
+        hard_lines.append(cur_hard)
+        lines = []
         max_w = PAGE_W - 2 * MARGIN_X
-        for word in _words(chars):
-            text = "".join(c for c, _ in word)
-            w_visible = self.width(text.rstrip(" "))
-            if cur and cur_w + w_visible > max_w:
+        for hard in hard_lines:
+            cur, cur_w = [], 0.0
+            for word in _words(hard):
+                text = "".join(c for c, _ in word)
+                w_visible = self.width(text.rstrip(" "))
+                if cur and cur_w + w_visible > max_w:
+                    lines.append(cur)
+                    cur, cur_w = [], 0.0
+                cur += word
+                cur_w += self.width(text)
+            if cur:
                 lines.append(cur)
-                cur, cur_w = [], 0.0
-            cur += word
-            cur_w += self.width(text)
-        if cur:
-            lines.append(cur)
         for line in lines:
             if self.y > self._max_base():
                 self.new_page()
@@ -300,9 +311,13 @@ class _Writer:
 
 def make_sample_pdf(underline_style: str = "rect") -> bytes:
     """지어낸 설교 원고 PDF(3쪽)를 bytes로 돌려준다."""
+    return _render(manuscript(), underline_style)
+
+
+def _render(paragraphs, underline_style: str = "rect") -> bytes:
     w = _Writer(underline_style)
     w.new_page()
-    for para in manuscript():
+    for para in paragraphs:
         if isinstance(para, tuple):            # 배치 지시
             cmd, n = para
             if cmd == "page-break":
@@ -314,14 +329,99 @@ def make_sample_pdf(underline_style: str = "rect") -> bytes:
     return w.finish()
 
 
+# ---------------------------------------------------------------- 성인예배 원고 견본
+# 성인예배 원고: 빨간 글씨가 모두 자막, 빨간 글씨 속 밑줄이 강조. 검은 밑줄은 설교자 표시일 뿐 자막이 아니다.
+# 머리는 '날짜 예배 설교 / 제목: … / 본문: …', 첫 쪽에 본문이 검은 글씨로 실린다(자막 아님).
+
+ADULT_DATE_LINE = "2026.01.04. 주일예배 설교"
+ADULT_SERMON_TITLE = "샘플 설교 제목"
+ADULT_PASSAGE = "요한복음 1:1-5"
+ADULT_READING = [                        # 첫 쪽 본문 (검은 글씨: 자막 아님)
+    "1 처음에 한 목소리가 있었고 그 목소리는 고요한 들판을 깨웠다.",
+    "2 그 목소리는 처음부터 들판과 함께 있었다.",
+    "3 들판의 모든 것이 그 목소리로 자라났다.",
+    "4 그 목소리 안에 살리는 힘이 있어 골짜기마다 등불이 켜졌다.",
+    "5 등불이 어둠 속에 비치되 어둠이 그 빛을 덮지 못하였다.",
+]
+ADULT_HEAD_1 = "첫째, 작은 빛을 따라 걷는 사람"
+ADULT_HEAD_2 = "둘째, 함께 걸을 때 길이 열린다"
+ADULT_BLACK_UL = "검은 밑줄은 설교자가 읽을 때 쓰는 표시입니다"         # 자막이 되면 안 됨
+
+# '3 …' 한 절 (본문 책·장), 빨간 글씨 속 밑줄 = 강조 (바로 뒤 마침표까지 강조)
+ADULT_V3_BEFORE = "3 들판의 모든 것이 그 목소리로 자라났고 "
+ADULT_V3_EM = "그 목소리 없이 자란 것은 하나도 없었다"
+ADULT_V3 = ADULT_V3_BEFORE + ADULT_V3_EM + "."
+# 강제 줄바꿈으로 이어진 두 절
+ADULT_V4 = "4 그 목소리 안에 살리는 힘이 있어 골짜기마다 등불이 켜졌다."
+ADULT_V5_EM = "등불이 어둠 속에 비치되"
+ADULT_V5_AFTER = " 어둠이 그 빛을 덮지 못하였다."
+# '[책 장:절, 번역]' 머리 + 절 번호 줄, 마지막 절이 '...'로 끝남 → 2a
+ADULT_CITE_HEAD = "[시 23:1-2, 새번역]"
+ADULT_CITE_V1 = "1 목자는 양 떼를 푸른 들로 이끌어 쉬게 한다."
+ADULT_CITE_V2_EM = "잔잔한 물가"
+ADULT_CITE_V2_AFTER = "로 이끌어 목마름을 채운다. ..."
+# 머리 뒤에 절 번호 없이 바로 본문
+ADULT_CITE2_HEAD = "[롬 12:2] "
+ADULT_CITE2_BEFORE = "마음을 새롭게 하여 "
+ADULT_CITE2_EM = "무엇이 선한 것인지"
+ADULT_CITE2_AFTER = " 분별하라."
+# 짧은 빨간 글씨 = 하단자막, 긴 빨간 글씨 = 통자막
+ADULT_SHORT = "기다림도 믿음의 한 모습입니다."
+ADULT_LONG_BEFORE = "우리는 때때로 너무 바빠서 곁에 있는 사람의 얼굴을 제대로 보지 못합니다. 그러나 잠시 멈추어 서서 숨을 고르면 "
+ADULT_LONG_EM = "놓쳤던 작은 친절"
+ADULT_LONG_AFTER = ("이 보이기 시작합니다. 이번 한 주는 하루에 한 번씩 멈추어 서서 고마운 이름 하나를 떠올리고, "
+                    "그 사람에게 짧은 인사라도 건네 보시기 바랍니다.")
+ADULT_NOTE = "(기도)"                     # 빨간 짧은 괄호 = 진행 표시
+# 본문(1-5절) 밖의 절 번호 → 성경구절이지만 '확인 필요'
+ADULT_V12 = "12 그 목소리를 맞아들인 사람들은 새 이름을 얻었다."
+
+
+def RU(text):                      # 빨간 글씨 + 밑줄 (성인예배 강조)
+    return (text, Style(RED, underline=True))
+
+
+def adult_manuscript():
+    return [
+        [T(ADULT_DATE_LINE)],
+        [T("제목: " + ADULT_SERMON_TITLE + "\n본문: " + ADULT_PASSAGE)],
+        [T("\n".join(ADULT_READING))],
+        PAGE_BREAK,
+        [T("1. 들어가는 말")],
+        [T(BODY[0] + " "), U(ADULT_BLACK_UL), T(". " + BODY[1])],
+        [T("2. "), R(ADULT_HEAD_1)],
+        [T(BODY[3] + " "), U("작은 시작", BLACK), T("을 기억합시다.")],
+        [R(ADULT_V3_BEFORE), RU(ADULT_V3_EM), R(".")],
+        [T(BODY[4] + " "), R(ADULT_SHORT), T(" " + BODY[5])],
+        [R(IMAGE_ON)],
+        [T(BODY[6] + " "), R(IMAGE_OFF)],
+        [T("3. "), R(ADULT_HEAD_2)],
+        [T(BODY[7])],
+        [R(ADULT_V4 + "\n5 "), RU(ADULT_V5_EM), R(ADULT_V5_AFTER)],
+        [T(BODY[8])],
+        [R(ADULT_CITE_HEAD + "\n" + ADULT_CITE_V1 + "\n2 "), RU(ADULT_CITE_V2_EM), R(ADULT_CITE_V2_AFTER)],
+        [R(ADULT_CITE2_HEAD + ADULT_CITE2_BEFORE), RU(ADULT_CITE2_EM), R(ADULT_CITE2_AFTER)],
+        [T(BODY[9])],
+        [R(ADULT_LONG_BEFORE), RU(ADULT_LONG_EM), R(ADULT_LONG_AFTER)],
+        [R(ADULT_NOTE)],
+        [R(ADULT_V12)],
+        [T(BODY[16])],
+    ]
+
+
+def make_adult_sample_pdf(underline_style: str = "rect") -> bytes:
+    """지어낸 성인예배 원고 PDF를 bytes로 돌려준다."""
+    return _render(adult_manuscript(), underline_style)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="시험용 가짜 설교 원고 PDF를 만듭니다.")
     ap.add_argument("out", help="저장할 PDF 경로")
     ap.add_argument("--underline", choices=("rect", "line"), default="rect",
                     help="밑줄 모양: rect(얇게 칠한 사각형) / line(선)")
+    ap.add_argument("--adult", action="store_true", help="성인예배 원고 모양으로 만들기")
     a = ap.parse_args(argv)
     with open(a.out, "wb") as f:
-        f.write(make_sample_pdf(a.underline))
+        f.write((make_adult_sample_pdf if a.adult else make_sample_pdf)(a.underline))
     print(a.out)
 
 

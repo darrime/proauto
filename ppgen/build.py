@@ -21,11 +21,12 @@ from .template import (Template, media_actions, slide_of, text_elements, verse_b
 
 Presentation = presentation_pb2.Presentation
 
-# 교회 번들에서 잰 글상자 크기 (1920x1080 기준)
-VERSE_LINE_H = 93.3      # 성경구절 본문 한 줄 높이 (63pt)
-VERSE_PAD_H = 10.6
-LT_TWO_LINES = (841.0, 203.0)  # 하단자막 2줄일 때 (y, 높이)
-LT_STEP = 97.0                 # 하단자막 줄이 늘 때마다 위로 늘리는 양
+# 교회 번들에서 잰 글상자 크기 (1920x1080 기준). theme.json에 값이 있으면 그 값을 씁니다.
+VERSE_LINE_H = 93.3      # 성경구절 본문 한 줄 높이 (63pt)          theme.verse.line_height_px
+VERSE_PAD_H = 10.6       #                                          theme.verse.pad_px
+VERSE_FONT_PT = 63.0     # VERSE_LINE_H를 잰 글자 크기              theme.verse.font_size
+LT_TWO_LINES = (841.0, 203.0)  # 하단자막 2줄일 때 (y, 높이)        theme.lower_third.two_line_box
+LT_STEP = 97.0                 # 하단자막 줄이 늘 때마다 위로 늘리는 양  theme.lower_third.line_step
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".heic", ".gif", ".bmp", ".tif", ".tiff", ".webp")
 
 
@@ -65,6 +66,20 @@ def regen_uuids(msg) -> None:
                 regen_uuids(x)
         else:
             regen_uuids(v)
+
+
+def _verse_metrics(theme: dict) -> tuple[float, float, float]:
+    """(본문 한 줄 높이, 위아래 여백, 그 높이를 잰 글자 크기)."""
+    vt = (theme or {}).get("verse") or {}
+    return (float(vt.get("line_height_px", VERSE_LINE_H)), float(vt.get("pad_px", VERSE_PAD_H)),
+            float(vt.get("font_size", VERSE_FONT_PT)) if "line_height_px" in vt else VERSE_FONT_PT)
+
+
+def _lt_metrics(theme: dict) -> tuple[float, float, float]:
+    """하단자막 2줄일 때 (y, 높이)와 한 줄 늘 때마다 위로 늘리는 양."""
+    lt = (theme or {}).get("lower_third") or {}
+    y2, h2 = lt.get("two_line_box") or LT_TWO_LINES
+    return float(y2), float(h2), float(lt.get("line_step", LT_STEP))
 
 
 def _runs(line) -> Line:
@@ -113,6 +128,8 @@ def _verse_lines(page: dict, theme: dict, cfg: dict) -> list[Line]:
     vt = theme.get("verse") or {}
     fmt = vt.get("number_format", "{num}. ")
     indent = vt.get("continuation_indent", cfg["continuation_indent"])
+    if indent == "auto":  # 절 번호 폭에 맞춘 들여쓰기는 B단계가 절마다 "indent"로 넣어 둠
+        indent = cfg["continuation_indent"]
     policy = str(cfg["verse_blank_line"]).replace("_", "")
     out: list[Line] = []
     prev = None
@@ -135,7 +152,7 @@ def _verse_lines(page: dict, theme: dict, cfg: dict) -> list[Line]:
                 out.append([])
         lines = v.get("lines") or [[{"text": v.get("text", ""), "em": False}]]
         for i, line in enumerate(lines):
-            prefix = fmt.format(num=num) if (i == 0 and not v.get("continued")) else indent
+            prefix = fmt.format(num=num) if (i == 0 and not v.get("continued")) else v.get("indent", indent)
             out.append([(prefix, False)] + _runs(line))
         prev = num
     return out
@@ -148,7 +165,8 @@ def _make_verse(tpl, item, page, theme, cfg, emph):
     _set_text(title, [[(item.get("title") or "", False)]], emph, tpl)
     lines = _verse_lines(page, theme, cfg)
     _set_text(body, lines, emph, tpl)
-    body.element.bounds.size.height = VERSE_PAD_H + VERSE_LINE_H * max(1, len(lines))
+    line_h, pad_h, _pt = _verse_metrics(theme)
+    body.element.bounds.size.height = pad_h + line_h * max(1, len(lines))
     return cue, [item.get("title") or ""] + _plain(lines)
 
 
@@ -160,9 +178,9 @@ def _make_lower_third(tpl, item, page, theme, cfg, emph):
     _set_text(box, lines, emph, tpl)
     n = len(lines)
     if n >= 2:
-        y2, h2 = LT_TWO_LINES
-        box.element.bounds.origin.y = y2 - LT_STEP * (n - 2)
-        box.element.bounds.size.height = h2 + LT_STEP * (n - 2)
+        y2, h2, step = _lt_metrics(theme)
+        box.element.bounds.origin.y = y2 - step * (n - 2)
+        box.element.bounds.size.height = h2 + step * (n - 2)
     return cue, _plain(lines)
 
 
@@ -180,8 +198,9 @@ def _make_full_text(tpl, lines: list[Line], theme, cfg, emph):
     if w <= canvas_w:
         box.element.bounds.origin.x = (canvas_w - w) / 2
         box.element.bounds.size.width = w
-    line_h = VERSE_LINE_H * size / 63.0
-    h = VERSE_PAD_H + line_h * max(1, len(lines))
+    verse_line_h, pad_h, verse_pt = _verse_metrics(theme)
+    line_h = verse_line_h * size / verse_pt
+    h = pad_h + line_h * max(1, len(lines))
     box.element.bounds.size.height = h
     box.element.bounds.origin.y = max(0.0, (canvas_h - h) / 2)
     return cue, _plain(lines)

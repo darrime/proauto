@@ -23,8 +23,11 @@ def page_html(item, page, idx, theme):
     kind = item["kind"]
     if kind == "verse":
         body = []
-        indent = vc.get("continuation_indent", "    ")
+        default_indent = vc.get("continuation_indent", "    ")
+        if default_indent == "auto":
+            default_indent = "    "
         for v in page["verses"]:
+            indent = v.get("indent", default_indent)
             if v.get("blank_before"):
                 body.append('<div class="vl">&nbsp;</div>')
             prefix = vc["number_format"].format(num=v["num"]) if (v["num"] is not None and not v["continued"]) else indent

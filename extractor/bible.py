@@ -237,3 +237,123 @@ def _expand(spec: str) -> list[int | str]:
 def _compact(spec: str) -> str:
     """'1,14' → '1, 14', '22-23' → '22-23'."""
     return ", ".join(p for p in spec.split(",") if p)
+
+
+# ---------------------------------------------------------------- 성인예배 원고: 줄 첫머리 절 번호
+
+# 줄 첫머리의 구절 머리: "[롬5:1-2, 우리말성경]", "[애3:22-23]", "(시 23:1)", "[요한복음 3장 16절]"
+CITE_HEAD_RE = re.compile(
+    rf"^[\[(]\s*(?P<book>{_NAMES_RE})\s*(?P<ch>\d+)\s*(?::|장|편)\s*(?P<verses>{_VRANGE_LIST})"
+    rf"(?:\s*,\s*[^\[\]()]{{1,20}}?)?\s*[\])]\s*"
+)
+# 줄 첫머리의 절 번호: "3 가나다 …", "19a 라마바 …" ('1.'·'1)' 같은 목록 번호는 아님)
+VERSE_LINE_RE = re.compile(r"^(\d{1,3}[ab]?)\s+(?=[^\s\d])")
+_ELLIPSIS_END_RE = re.compile(r"\s*(?:\.{3,}|…+)\s*$")
+
+
+def cite_head(line: str):
+    """줄이 '[롬5:1-2, 우리말성경]' 같은 구절 머리로 시작하면 match, 아니면 None."""
+    return CITE_HEAD_RE.match(line.strip())
+
+
+def verse_line_number(line: str, max_num: int = 176) -> int | None:
+    """줄이 '3 가나다 …'처럼 절 번호로 시작하면 그 번호(정수), 아니면 None."""
+    m = VERSE_LINE_RE.match(line.strip())
+    if not m:
+        return None
+    n = verse_num_int(m.group(1))
+    return n if n is not None and 1 <= n <= max_num else None
+
+
+def passage_verse_numbers(ref: str | None) -> set[int]:
+    """'요한복음 1:1-12' → {1, …, 12}. 해석하지 못하면 빈 집합."""
+    if not ref or ":" not in ref:
+        return set()
+    out = set()
+    for n in _expand(_clean_spec(ref.split(":", 1)[1])):
+        i = verse_num_int(n)
+        if i is not None:
+            out.add(i)
+    return out
+
+
+def _spec_from_nums(nums: list) -> str:
+    """[5, 6] → '5-6', [18, '19a'] → '18-19a', [1, 14] → '1,14'."""
+    def is_partial(n):
+        return isinstance(n, str) and not n.isdigit()
+
+    parts, start, prev = [], None, None
+    for n in nums:
+        i = verse_num_int(n)
+        if start is not None and not is_partial(prev) and i is not None and i == verse_num_int(prev) + 1:
+            prev = n
+            continue
+        if start is not None:
+            parts.append(str(start) if start == prev else f"{start}-{prev}")
+        start = prev = n
+    if start is not None:
+        parts.append(str(start) if start == prev else f"{start}-{prev}")
+    return ",".join(parts)
+
+
+def parse_numbered_verses(lines: list[str], default_book: str | None, default_ch: int | None,
+                          max_num: int = 176):
+    """성인예배 원고의 구절 덩어리(강제 줄바꿈 단위 줄 목록)를 parse_verse_block과 같은 dict로 바꾼다.
+
+    - 첫 줄이 '[롬5:1-2, 우리말성경]' 같은 머리로 시작하면 책·장·절을 거기서 읽는다. 없으면 오늘 본문의 책·장.
+    - '1 가나다 …'처럼 줄 첫머리 숫자가 절 번호다. 번호 없이 이어지는 줄은 앞 절에 붙인다.
+    - 머리 뒤에 번호 없이 바로 본문이 오면(예: '[롬 12:2] 너희는 …') 머리의 절 번호를 쓴다.
+    - 마지막 절이 '...'로 끝나면 절 일부만 인용한 것으로 보고 번호에 'a'를 붙인다(19 → 19a).
+    해석하지 못하면 None.
+    """
+    lines = [ln.strip() for ln in lines if ln and ln.strip()]
+    if not lines:
+        return None
+    book, ch, spec_nums, cite_spec = default_book, default_ch, [], None
+    m = cite_head(lines[0])
+    if m:
+        book, ch = _LOOKUP.get(m["book"]), int(m["ch"])
+        cite_spec = _clean_spec(m["verses"])
+        spec_nums = _expand(cite_spec)
+        rest = lines[0][m.end():].strip()
+        lines = ([rest] if rest else []) + lines[1:]
+    if not book or not ch:
+        return None
+
+    verses, lead = [], []
+    for ln in lines:
+        vm = VERSE_LINE_RE.match(ln)
+        n = verse_num_int(vm.group(1)) if vm else None
+        prev_n = verse_num_int(verses[-1]["num"]) if verses else None
+        if vm and n is not None and 1 <= n <= max_num and (prev_n is None or n > prev_n):
+            verses.append({"num": _parse_vnum(vm.group(1)), "text": ln[vm.end():].strip()})
+        elif verses:
+            verses[-1]["text"] = (verses[-1]["text"] + " " + ln).strip()
+        else:
+            lead.append(ln)
+    lead_text = " ".join(lead).strip()
+    if lead_text:
+        if verses:
+            first = verse_num_int(verses[0]["num"])
+            if spec_nums and verse_num_int(spec_nums[0]) is not None and verse_num_int(spec_nums[0]) < first:
+                verses.insert(0, {"num": spec_nums[0], "text": lead_text})
+            else:
+                verses[0]["text"] = (lead_text + " " + verses[0]["text"]).strip()
+        elif cite_spec:
+            verses = [{"num": spec_nums[0] if len(spec_nums) == 1 else None, "text": lead_text}]
+        else:
+            return None
+    if not verses:
+        return None
+
+    last = verses[-1]
+    if _ELLIPSIS_END_RE.search(last["text"]):
+        last["text"] = _ELLIPSIS_END_RE.sub("", last["text"])
+        if isinstance(last["num"], int):
+            last["num"] = f"{last['num']}a"
+    nums = [v["num"] for v in verses if v["num"] is not None]
+    spec = _spec_from_nums(nums) if nums else (cite_spec or "")
+    if not spec:
+        return None
+    return {"reference": f"{book} {ch}:{_compact(spec)}", "book": book, "chapter": ch, "verse_spec": spec,
+            "verses": verses, "cited": bool(cite_spec)}

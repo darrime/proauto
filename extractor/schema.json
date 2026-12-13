@@ -17,7 +17,8 @@
         "passage": { "type": ["string", "null"], "description": "오늘 본문, 정식 책 이름: '요한복음 1:1-5'" },
         "title_line": { "type": "string" },
         "source_file": { "type": "string" },
-        "source_pages": { "type": "integer" }
+        "source_pages": { "type": "integer" },
+        "mode": { "type": "string", "enum": ["default", "adult"], "description": "원고 종류: default(기본) / adult(성인예배). 없으면 default" }
       }
     },
     "theme": {
