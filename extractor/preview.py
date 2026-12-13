@@ -161,11 +161,10 @@ def render(doc: dict, theme: dict) -> str:
                         for i, pg in enumerate(it["pages"], 1))
         sections.append(f'<section><h2>{esc(sec["label"])}</h2><div class="grid">{cards}</div></section>')
     title = esc(meta.get("sermon_title") or meta.get("title_line") or "설교 자막")
-    info = " · ".join(esc(x) for x in (meta.get("date"), meta.get("service"), meta.get("passage")) if x)
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>자막 미리보기 - {title}</title>
 <style>{css}</style></head><body>
-<header><h1>{title}</h1><div class="meta">{info} · 원본: {esc(meta["source_file"])} · 테마: {esc(doc["theme"]["name"])} · 만든 시각 {esc(doc["generated_at"])}</div>
+<header><h1>{title}</h1><div class="meta">미리보기는 실제 프레젠테이션 파일과 다를 수 있습니다.</div>
 <div class="chips">{chips}</div></header>
 <main>{review}{cues}{''.join(sections)}</main>
 <script>{JS}</script></body></html>"""
