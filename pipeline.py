@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 EXTRACTOR = ROOT / "extractor"
 TEMPLATES_DIR = ROOT / "templates"
+REGISTERED_DIR = TEMPLATES_DIR / ".registered"   # 웹앱에서 등록한 예배별 견본 (비밀 설정이 없을 때)
 TEMPLATE_EXTS = (".probundle", ".pro")
 
 if str(EXTRACTOR) not in sys.path:
@@ -152,6 +153,18 @@ def template_from_bytes(data: bytes, filename: str) -> TemplateSource:
 
 def template_from_path(path: Path) -> TemplateSource:
     return TemplateSource(read_template(path.read_bytes(), path.name), f"templates/{path.name}")
+
+
+def check_template(data: bytes, filename: str, mode: str | None = "default",
+                   looks: dict | None = None) -> TemplateSource:
+    """견본으로 쓸 수 있는지 확인합니다: 번들을 읽고 모드 규격으로 유형별 견본 슬라이드를 찾습니다. 안 되면 예외."""
+    src = template_from_bytes(data, filename)
+    _cfg, theme = load_settings(mode)
+    theme = copy.deepcopy(theme)
+    if looks:
+        theme.setdefault("propresenter", {})["looks"] = {k: v for k, v in looks.items() if v}
+    load_template(src.bundle, load_config(theme))
+    return src
 
 
 def sample_template(looks: dict | None = None) -> TemplateSource:

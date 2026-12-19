@@ -45,6 +45,7 @@ def _drop_stale_modules() -> None:
 _drop_stale_modules()
 
 import pipeline  # noqa: E402
+import template_store  # noqa: E402
 from ppgen.config import DEFAULTS  # noqa: E402
 
 TITLE = "다윗의 물맷돌"
@@ -109,6 +110,79 @@ def _sample_pdf(mode: str) -> bytes:
     return pipeline.sample_pdf_bytes(mode)
 
 
+# ---------------------------------------------------------------- 예배별 등록 견본
+# Streamlit Community Cloud에서는 저장소 폴더가 /mount/src/ 아래에 있고, 다시 배포하면 디스크가 지워집니다.
+ON_CLOUD = str(APP_DIR).startswith("/mount/src/")
+
+
+def _store_settings() -> dict:
+    """비밀 설정(.streamlit/secrets.toml 또는 Streamlit Cloud 앱 설정 → Secrets)의 [template_store]."""
+    try:
+        table = st.secrets.get("template_store")
+    except Exception:   # 비밀 설정 파일이 없음
+        return {}
+    return dict(table) if table else {}
+
+
+def _store():
+    return template_store.from_settings(_store_settings(), pipeline.REGISTERED_DIR)
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _registered_index(_store, store_id: str) -> dict:
+    """모드 → 등록 정보. 매번 GitHub에 묻지 않게 잠시 기억합니다(등록하면 지움)."""
+    return _store.list()
+
+
+@st.cache_resource(max_entries=4, show_spinner=False)
+def _registered_bytes(_store, store_id: str, mode: str, sha256: str) -> bytes:
+    """등록된 견본 내용. 같은 내용(sha256)은 서버에 한 번만 받아 둡니다."""
+    return _store.load(mode)
+
+
+def _tpl_key() -> str:
+    return f"tpl_upload_{st.session_state.get('tpl_upload_v', 0)}"
+
+
+def _register(store, mode: str) -> None:
+    """옵션에 올린 견본을 이 예배의 견본으로 등록합니다 (버튼 콜백)."""
+    up = st.session_state.get(_tpl_key())
+    looks = {"lower_third": str(st.session_state.get("lt_look") or "").strip(),
+             "fullscreen": str(st.session_state.get("full_look") or "").strip()}
+    if up is None:
+        return
+    if not template_store.check_password(_store_settings(), st.session_state.get("tpl_pw", "")):
+        st.session_state["reg_msg"] = ("error", "비밀번호가 맞지 않아요.")
+        return
+    data = up.getvalue()
+    try:
+        pipeline.check_template(data, up.name, mode, looks)
+    except Exception as e:
+        st.session_state["reg_msg"] = ("error", f"견본으로 쓸 수 없는 파일이에요: {e}")
+        return
+    try:
+        with st.spinner("등록하는 중…"):
+            info = store.save(mode, data, up.name)
+    except (template_store.StoreError, ValueError) as e:
+        st.session_state["reg_msg"] = ("error", f"등록하지 못했어요: {e}")
+        return
+    _registered_index.clear()
+    st.session_state["tpl_upload_v"] = st.session_state.get("tpl_upload_v", 0) + 1   # 올린 칸 비우기
+    st.session_state.pop("tpl_pw", None)
+    st.session_state["reg_msg"] = ("success", f"{pipeline.MODES[mode]} 견본으로 등록했어요: {info.filename}")
+
+
+def _when(info) -> str:
+    """등록 시각(UTC) → 한국 시각 '12월 19일'."""
+    from datetime import datetime, timedelta, timezone
+    try:
+        t = datetime.strptime(info.registered_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return ""
+    t = t.astimezone(timezone(timedelta(hours=9)))
+    return f"{t.month}월 {t.day}일"
+
+
 RULES = {
     "default": """
 - 밑줄 → 하단자막
@@ -142,20 +216,49 @@ with st.container(border=True):
         with st.popover("표시 규칙", type="tertiary"):
             st.markdown(RULES[mode])
 
+store = _store()
+store_id = repr(store)   # 토큰은 들어 있지 않음
+registered: dict = {}
+store_error = None
+try:
+    registered = _registered_index(store, store_id)
+except Exception as e:   # 토큰 만료, 저장소 이름 틀림 등. 샘플/올린 견본으로는 계속 쓸 수 있게 합니다
+    store_error = str(e)
+
 with st.expander("옵션"):
+    mode_name = pipeline.MODES[mode]
     tpl_upload = st.file_uploader("견본 번들 · 프로젝트 파일 (.probundle / .pro)", type=["probundle", "pro"],
-                                  key="tpl_upload", help="이 파일의 글꼴·배경·외형에 맞춰 만들어요. 없으면 샘플 견본.")
+                                  key=_tpl_key(), help="이 파일의 글꼴·배경·외형에 맞춰 만들어요. "
+                                                       "등록해 두면 다음부터 이 예배에 자동으로 써요.")
+    reg = registered.get(mode)
     local = pipeline.local_templates()
     local_choice = None
-    if local and tpl_upload is None:
+    if tpl_upload is not None:
+        with st.container(horizontal=True, gap="small", vertical_alignment="bottom"):
+            if template_store.password_required(_store_settings()):
+                st.text_input("비밀번호", type="password", key="tpl_pw", placeholder="등록 비밀번호")
+            st.button(f"{mode_name} 견본으로 등록", on_click=_register, args=(store, mode),
+                      icon=":material/bookmark_add:")
+        if reg:
+            st.caption(f"지금 등록된 견본({reg.filename})을 이 파일로 바꿔요.")
+        if store.kind == "local" and ON_CLOUD:
+            st.caption("지금은 임시 등록이에요. 앱이 다시 시작하면 지워져요.")
+    elif reg:
+        st.caption(f"등록된 {mode_name} 견본 · {reg.filename} · {_when(reg)}")
+    elif local:
         local_choice = st.selectbox("templates 폴더의 견본", [p.name for p in local])
+    msg = st.session_state.pop("reg_msg", None)
+    if msg:
+        (st.success if msg[0] == "success" else st.error)(msg[1])
+    if store_error:
+        st.warning(f"등록된 견본을 불러오지 못했어요: {store_error}")
     passage = st.text_area("본문 봉독 (한 줄에 한 절)", height=110, placeholder="1 태초에 말씀이 계시니라 …")
     images = st.file_uploader("이미지 (그림1.jpg …)", accept_multiple_files=True,
                               type=["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "heic"])
     pres_name = st.text_input("프레젠테이션 이름", value="", placeholder="비우면 견본 이름")
     c1, c2 = st.columns(2)
-    lt_look = c1.text_input("하단자막 외형", value=DEFAULTS["looks"]["lower_third"])
-    full_look = c2.text_input("통자막 외형", value=DEFAULTS["looks"]["fullscreen"])
+    lt_look = c1.text_input("하단자막 외형", value=DEFAULTS["looks"]["lower_third"], key="lt_look")
+    full_look = c2.text_input("통자막 외형", value=DEFAULTS["looks"]["fullscreen"], key="full_look")
     fmt_label = st.radio("저장 형식", ["번들", ".pro", "둘 다"], index=0, horizontal=True)
     fmt = {"번들": "bundle", ".pro": "pro", "둘 다": "both"}[fmt_label]
     placeholder = st.checkbox("이미지 없으면 빈 자리 슬라이드 넣기", value=False)
@@ -170,7 +273,7 @@ elif st.session_state.get("use_sample_pdf"):
     source = ("pdf", _sample_pdf(mode), "샘플원고.pdf")
 
 if source is None:
-    st.html('<p class="foot">올린 파일은 저장하지 않아요</p>')
+    st.html('<p class="foot">원고는 저장하지 않아요</p>')
     st.stop()
 
 # ---------------------------------------------------------------- 자막 추출 (세션에만 보관)
@@ -204,9 +307,17 @@ with st.container(border=True):
 # ---------------------------------------------------------------- ProPresenter 파일
 with st.container(border=True):
     template = None
+    reg_doc = registered.get(doc_mode)   # 자막 데이터의 예배(모드)에 등록된 견본
     try:
         if tpl_upload is not None:
             template = pipeline.template_from_bytes(tpl_upload.getvalue(), tpl_upload.name)
+        elif reg_doc:
+            with st.spinner("등록된 견본 불러오는 중…"):
+                blob = _registered_bytes(store, store_id, doc_mode, reg_doc.sha256)
+            if blob is None:   # 그사이 등록이 지워짐
+                _registered_index.clear()
+                st.rerun()
+            template = pipeline.template_from_bytes(blob, reg_doc.filename)
         elif local_choice:
             template = pipeline.template_from_path(pipeline.TEMPLATES_DIR / local_choice)
         else:
@@ -216,10 +327,13 @@ with st.container(border=True):
         st.error(f"견본 파일을 읽지 못했어요: {e}")
         st.stop()
     _step("ProPresenter 파일", "견본: 샘플" if template.is_sample else f"견본: {template.label}")
-    if template.is_sample:
-        st.caption("교회 견본은 위 옵션에서 올려 주세요.")
+    if template.is_sample and store_error:
+        st.warning(f"등록된 견본을 불러오지 못해 샘플 견본으로 만들어요: {store_error}")
+    elif template.is_sample:
+        st.caption(f"옵션에서 {pipeline.MODES[doc_mode]} 견본을 등록해 두면 다음부터 자동으로 써요.")
 
-    bkey = _hash(key, doc_mode, template.label, len(template.bundle.pro_bytes), fmt, pres_name,
+    bkey = _hash(key, doc_mode, template.label, len(template.bundle.pro_bytes),
+                 reg_doc.sha256 if reg_doc and tpl_upload is None else "", fmt, pres_name,
                  looks["lower_third"], looks["fullscreen"], placeholder, *sorted(images_map),
                  *(images_map[k] for k in sorted(images_map)))
     built = st.session_state.get("built")
@@ -247,4 +361,4 @@ with st.container(border=True):
         for w in built.warnings:
             st.warning(w)
 
-st.html('<p class="foot">올린 파일은 저장하지 않아요</p>')
+st.html('<p class="foot">원고는 저장하지 않아요</p>')

@@ -236,3 +236,111 @@ def test_app_reloads_stale_modules():
             if k not in saved:
                 del sys.modules[k]
         sys.modules.update(saved)
+
+
+# ---------------------------------------------------------------- 예배별 등록 견본
+TPL_LABEL = "견본 번들 · 프로젝트 파일 (.probundle / .pro)"
+
+
+@pytest.fixture
+def reg_dir(tmp_path, monkeypatch):
+    """등록 견본을 시험용 폴더(로컬 보관함)에 둡니다. templates 폴더의 견본은 없는 것으로."""
+    d = tmp_path / ".registered"
+    monkeypatch.setattr(pipeline, "REGISTERED_DIR", d)
+    monkeypatch.setattr(pipeline, "local_templates", lambda: [])
+    return d
+
+
+def _upload_template(at, name="우리교회.probundle", data=None):
+    up = next(u for u in at.get("file_uploader") if u.label == TPL_LABEL)
+    up.set_value((name, data if data is not None else sample_bundle_bytes(), "application/octet-stream"))
+    at.run()
+    return at
+
+
+def _button(at, label):
+    return next(b for b in at.button if b.label == label)
+
+
+def test_check_template():
+    assert pipeline.check_template(sample_bundle_bytes(), "a.probundle").bundle.media
+    with pytest.raises(Exception):
+        pipeline.check_template(b"PK\x05\x06" + b"\0" * 18, "a.probundle")
+    with pytest.raises(Exception):   # 외형 이름이 견본과 다르면 견본 슬라이드를 못 찾음
+        pipeline.check_template(sample_bundle_bytes(), "a.probundle", looks={"lower_third": "없는외형"})
+
+
+def test_app_register_template_and_reuse(reg_dir):
+    data = sample_bundle_bytes()
+    at = _upload_template(_app(), data=data)
+    assert not at.exception
+    _button(at, "다윗공동체 견본으로 등록").click().run()
+    assert not at.exception and not at.error
+    assert any("다윗공동체 견본으로 등록했어요" in s.value for s in at.success)
+    assert (reg_dir / "default.probundle").read_bytes() == data
+    assert any("등록된 다윗공동체 견본 · 우리교회.probundle" in c.value for c in at.caption)
+    up = next(u for u in at.get("file_uploader") if u.label == TPL_LABEL)
+    assert not up.value, "등록하면 올린 칸이 비워져야 함"
+
+    # 다른 사람(새 세션)이 와도 등록한 견본을 자동으로 씀
+    at2 = _app()
+    assert any("등록된 다윗공동체 견본 · 우리교회.probundle" in c.value for c in at2.caption)
+    _button(at2, "샘플 원고로 해보기").click().run()
+    assert any("견본: 우리교회.probundle" in m.value for m in at2.markdown)
+    _button(at2, "자막 파일 만들기").click().run()
+    assert not at2.exception and not at2.error
+    assert any(d.label.endswith(".probundle") for d in at2.get("download_button"))
+
+
+@adult_only
+def test_app_registered_template_is_per_mode(reg_dir):
+    at = _upload_template(_app())
+    _button(at, "다윗공동체 견본으로 등록").click().run()
+    _choose_mode(at, "성인예배")
+    assert not any("등록된" in c.value for c in at.caption), "성인예배에는 아직 등록된 견본이 없음"
+    _button(at, "샘플 원고로 해보기").click().run()
+    assert any("견본: 샘플" in m.value for m in at.markdown)
+    _upload_template(at, "성인.probundle")
+    _button(at, "성인예배 견본으로 등록").click().run()
+    assert not at.error
+    assert (reg_dir / "adult.probundle").is_file() and (reg_dir / "default.probundle").is_file()
+    assert any("견본: 성인.probundle" in m.value for m in at.markdown)
+    _choose_mode(at, "다윗공동체")
+    assert any("견본: 우리교회.probundle" in m.value for m in at.markdown)
+
+
+def test_app_register_needs_password(reg_dir):
+    at = _app(run=False)
+    at.secrets["template_store"] = {"password": "물맷돌"}
+    at.run()
+    _upload_template(at)
+    pw = next(t for t in at.text_input if t.label == "비밀번호")
+    pw.set_value("틀림")
+    _button(at, "다윗공동체 견본으로 등록").click().run()
+    assert any("비밀번호가 맞지 않아요" in e.value for e in at.error)
+    assert not (reg_dir / "default.probundle").exists()
+    next(t for t in at.text_input if t.label == "비밀번호").set_value("물맷돌")
+    _button(at, "다윗공동체 견본으로 등록").click().run()
+    assert not at.error
+    assert (reg_dir / "default.probundle").is_file()
+
+
+def test_app_register_rejects_non_template(reg_dir):
+    at = _upload_template(_app(), "엉뚱한.pro", b"not a presentation")
+    _button(at, "다윗공동체 견본으로 등록").click().run()
+    assert any("견본으로 쓸 수 없는 파일이에요" in e.value for e in at.error)
+    assert not reg_dir.exists() or not any(reg_dir.iterdir())
+
+
+def test_app_store_error_falls_back_to_sample(reg_dir):
+    """비밀 설정이 틀려도(저장소 이름 모양이 틀림 → 네트워크 없이 오류) 앱은 샘플 견본으로 계속 씀."""
+    at = _app(run=False)
+    at.secrets["template_store"] = {"github_repo": "이름틀림", "github_token": "x"}
+    at.run()
+    assert not at.exception
+    assert any("등록된 견본을 불러오지 못했어요" in w.value for w in at.warning)
+    _button(at, "샘플 원고로 해보기").click().run()
+    assert any("샘플 견본으로 만들어요" in w.value for w in at.warning)
+    _button(at, "자막 파일 만들기").click().run()
+    assert not at.exception and not at.error
+    assert "x" not in " ".join(w.value for w in at.warning).split()
