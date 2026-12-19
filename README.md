@@ -57,7 +57,7 @@
 github_repo = "내아이디/proauto-store"
 github_token = "github_pat_..."
 password = "등록할 때 넣을 비밀번호"   # 비우면 누구나 등록·교체 가능
-# branch = "main"                     # 기본 main
+# branch = "main"                     # 없으면 저장소의 기본 브랜치
 ```
 
 내 컴퓨터에서는 같은 내용을 `.streamlit/secrets.toml`에 넣으면 됩니다(깃에 올라가지 않음).

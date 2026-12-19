@@ -265,7 +265,7 @@ class FakeGitHub:
             return self._json(404, {"message": "Not Found"})
         rest = path[len(base):]
         if method == "GET" and rest == "":
-            return self._json(200, {"full_name": self.repo, "private": True})
+            return self._json(200, {"full_name": self.repo, "private": True, "default_branch": self.branch})
         if method == "GET" and rest.startswith("/contents/"):
             assert headers["accept"] == "application/vnd.github.raw+json"
             tree = self.tree_of(query.get("ref", self.branch))
@@ -337,6 +337,7 @@ def gh():
 
 def make_store(fake: FakeGitHub, token: str = TOKEN, **kw) -> ts.GitHubStore:
     kw.setdefault("repo", fake.repo)
+    kw.setdefault("branch", fake.branch)
     return ts.GitHubStore(token=token, transport=fake, **kw)
 
 
@@ -633,7 +634,7 @@ def test_from_settings_local(tmp_path):
 def test_from_settings_github(tmp_path):
     store = ts.from_settings({"github_repo": " church/tpl ", "github_token": TOKEN}, tmp_path)
     assert isinstance(store, ts.GitHubStore)
-    assert (store.repo, store.branch, store.prefix) == ("church/tpl", "main", "templates")
+    assert (store.repo, store._branch, store.prefix) == ("church/tpl", None, "templates")   # 네트워크 안 씀
     assert TOKEN not in repr(store)
     store = ts.from_settings(types.MappingProxyType(
         {"github_repo": "church/tpl", "github_token": TOKEN, "branch": "data", "password": "pw"}), tmp_path)
@@ -660,3 +661,26 @@ def test_check_password():
     assert not ts.check_password(s, "")
     assert not ts.check_password(s, None)
     assert ts.check_password({"password": 1234}, "1234")
+
+
+def test_github_default_branch_from_repo(clock):
+    """브랜치를 정하지 않으면 저장소의 기본 브랜치를 씀 (새 저장소가 master인 계정도 있음)."""
+    fake = FakeGitHub(branch="master")
+    store = ts.GitHubStore(repo=fake.repo, token=TOKEN, transport=fake)
+    assert "(기본)" in repr(store) and not fake.requests, "repr은 네트워크를 쓰지 않음"
+    assert store.list() == {}
+    assert fake.requests[0]["path"] == f"/repos/{fake.repo}"
+    assert fake.requests[1]["query"] == {"ref": "master"}
+    store.save("adult", BUNDLE, "a.probundle")
+    assert store.load("adult") == BUNDLE
+    assert store.branch == "master"
+    assert sum(r["path"] == f"/repos/{fake.repo}" for r in fake.requests) <= 2   # 한 번 알아내면 기억
+
+
+def test_github_default_branch_errors():
+    fake = FakeGitHub()
+    store = ts.GitHubStore(repo="someone/else", token=TOKEN, transport=fake)
+    with pytest.raises(ts.StoreError, match="찾지 못했어요"):
+        store.list()
+    with pytest.raises(ts.StoreError, match="토큰"):
+        ts.GitHubStore(repo=fake.repo, token="wrong", transport=fake).list()

@@ -299,7 +299,7 @@ class GitHubStore:
 
     kind = "github"
 
-    def __init__(self, repo: str, token: str, branch: str = "main", prefix: str = "templates",
+    def __init__(self, repo: str, token: str, branch: str | None = None, prefix: str = "templates",
                  transport: Transport | None = None, api: str = "https://api.github.com"):
         repo = (repo or "").strip()
         for head in ("https://github.com/", "http://github.com/", "github.com/"):
@@ -309,15 +309,30 @@ class GitHubStore:
         if repo.endswith(".git"):
             repo = repo[:-4]
         self.repo = repo
-        self.branch = (branch or "").strip() or "main"
+        self._branch = (branch or "").strip() or None   # None: 저장소의 기본 브랜치(main/master)를 물어봐서 씀
         self.prefix = (prefix or "").strip().strip("/")
         self.api = api.rstrip("/")
         self._token = (token or "").strip()
         self._transport = transport or _urlopen
 
     def __repr__(self) -> str:
-        return (f"GitHubStore(repo={self.repo!r}, branch={self.branch!r}, "
+        return (f"GitHubStore(repo={self.repo!r}, branch={self._branch or '(기본)'!r}, "
                 f"prefix={self.prefix!r}, token='***')")
+
+    @property
+    def branch(self) -> str:
+        """보관할 브랜치. 설정에 없으면 저장소의 기본 브랜치(새 저장소는 계정 설정에 따라 main 또는 master)."""
+        if self._branch is None:
+            self._check_config()
+            status, body = self._call("GET", self._repo_path())
+            if status != 200:
+                raise self._error(status, body)
+            try:
+                name = json.loads(body).get("default_branch")
+            except (ValueError, AttributeError):
+                name = None
+            self._branch = name if isinstance(name, str) and name else "main"
+        return self._branch
 
     # ---- 요청 ---------------------------------------------------------
     def _check_config(self) -> None:
@@ -530,13 +545,13 @@ def _text(value: object) -> str:
 def from_settings(settings: Mapping | None, local_root: Path) -> LocalStore | GitHubStore:
     """비밀 설정의 [template_store] 표(없으면 None/{})로 보관함을 고릅니다.
 
-    github_repo("소유자/이름")와 github_token이 둘 다 있으면 GitHubStore(branch 기본 "main"),
+    github_repo("소유자/이름")와 github_token이 둘 다 있으면 GitHubStore(branch 없으면 저장소의 기본 브랜치),
     아니면 LocalStore(local_root). password는 여기서 쓰지 않습니다.
     """
     repo = _text(_setting(settings, "github_repo"))
     token = _text(_setting(settings, "github_token"))
     if repo and token:
-        return GitHubStore(repo, token, branch=_text(_setting(settings, "branch")) or "main")
+        return GitHubStore(repo, token, branch=_text(_setting(settings, "branch")) or None)
     return LocalStore(Path(local_root))
 
 
